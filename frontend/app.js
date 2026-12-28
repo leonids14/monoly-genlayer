@@ -29,9 +29,28 @@
 
   const COLLECTION_SUPPLY = 499;
   const GENLAYER_CONTRACT_ADDRESS = '0xe3B2248A06D83b733fb9E0B7F51a5d2e21cBf5D3';
-  const GENLAYER_STUDIONET_HEX = '0xf22f'; // 61999 (studio.genlayer.com)
-  const ALLOWED_GENLAYER_CHAINS = new Set(['0xf22f', '0x107d']); // 61999 StudioNet, 4221 Bradbury/Clarke Testnet
+  const GENLAYER_TESTNET_HEX = '0x107d'; // 4221 (GenLayer Testnet Bradbury/Clarke — 100 GEN faucet!)
+  const ALLOWED_GENLAYER_CHAIN_IDS = new Set([4221, 61999]); // 4221 Testnet, 61999 StudioNet
   const GEN_TESTNET_FEE_WEI = '0x5af3107a4000'; // 0.0001 GEN testnet fee tx
+
+  // Scaled Testnet GEN prices (20% OFF tier): First 2 Brown NFTs = 5 GEN, scaling up to 40 GEN (Diamond Tower)
+  const GEN_PRICE_BY_TILE = {
+    1: 5, 3: 5, 5: 8, 6: 9, 8: 11, 10: 12, 12: 15, 13: 16,
+    15: 19, 17: 21, 19: 24, 20: 26, 22: 30, 24: 33, 27: 40
+  };
+
+  function genToWeiHex(genAmount) {
+    const units = BigInt(Math.round(genAmount * 10000));
+    const wei = units * 100000000000000n;
+    return '0x' + wei.toString(16);
+  }
+
+  function parseChainIdNum(cid) {
+    if (typeof cid === 'number') return cid;
+    const s = String(cid || '').trim().toLowerCase();
+    if (!s) return -1;
+    return s.startsWith('0x') ? parseInt(s, 16) : parseInt(s, 10);
+  }
 
   const CFG = {
     name: 'CLASSIC', currency: 'MONOLY',
@@ -61,9 +80,39 @@
     return { tokenId, tokenStr, tier: r.tier, cls: r.cls, rarityMult: r.mult };
   }
 
-  // Wallet State (EIP-1193 MetaMask / Rabby REQUIRED before playing + small GEN testnet fee tx)
+  // Wallet State (EIP-1193 MetaMask / Rabby REQUIRED before playing + REAL Testnet GEN balance & tx!)
   let connectedWallet = null;
+  let walletGenBal = 0;
+  let walletOnGenLayer = false;
   let genTxCount = 0;
+
+  async function refreshWalletGenBalance() {
+    if (!connectedWallet || typeof window.ethereum === 'undefined') {
+      walletGenBal = 0;
+      walletOnGenLayer = false;
+      syncWalletUI();
+      return 0;
+    }
+    try {
+      const cidNum = parseChainIdNum(await window.ethereum.request({ method: 'eth_chainId' }));
+      walletOnGenLayer = ALLOWED_GENLAYER_CHAIN_IDS.has(cidNum);
+      if (!walletOnGenLayer) {
+        walletGenBal = 0;
+        syncWalletUI();
+        return 0;
+      }
+      const hexBal = await window.ethereum.request({
+        method: 'eth_getBalance',
+        params: [connectedWallet, 'latest']
+      });
+      const wei = BigInt(hexBal || '0x0');
+      walletGenBal = Number(wei / 100000000000000n) / 10000;
+      syncWalletUI();
+      return walletGenBal;
+    } catch (e) {
+      return walletGenBal;
+    }
+  }
 
   function syncWalletUI() {
     const startConnect = document.getElementById('btnStartConnect');
@@ -72,8 +121,9 @@
     const skinObj = SKINS.find(s => s.id === selectedSkin) || SKINS[0];
     if (connectedWallet) {
       const short = `${connectedWallet.slice(0, 6)}…${connectedWallet.slice(-4)}`;
+      const genTag = walletOnGenLayer ? `${walletGenBal.toFixed(1)} GEN` : 'Switch to 4221';
       if (startConnect) {
-        startConnect.textContent = `✅ ${short}`;
+        startConnect.textContent = `✅ ${short} (${genTag})`;
         startConnect.classList.remove('btn-blue');
         startConnect.classList.add('btn-yellow');
       }
@@ -82,9 +132,9 @@
         startGame.textContent = `▶ PLAY AS ${skinObj.name.toUpperCase()}!`;
       }
       if (hudBtn) {
-        hudBtn.textContent = `🦊 ${short}`;
+        hudBtn.textContent = `🦊 ${short} · ${genTag}`;
         hudBtn.classList.remove('btn-blue');
-        hudBtn.classList.add('btn-green');
+        hudBtn.classList.add(walletOnGenLayer ? 'btn-green' : 'btn-orange');
       }
     } else {
       if (startConnect) {
@@ -102,29 +152,34 @@
   async function ensureGenLayerTestnet() {
     if (typeof window.ethereum === 'undefined') return false;
     try {
-      let cid = String(await window.ethereum.request({ method: 'eth_chainId' }) || '').toLowerCase();
-      if (ALLOWED_GENLAYER_CHAINS.has(cid)) return true;
+      let cidNum = parseChainIdNum(await window.ethereum.request({ method: 'eth_chainId' }));
+      if (ALLOWED_GENLAYER_CHAIN_IDS.has(cidNum)) {
+        walletOnGenLayer = true;
+        return true;
+      }
       try {
         await window.ethereum.request({
           method: 'wallet_switchEthereumChain',
-          params: [{ chainId: GENLAYER_STUDIONET_HEX }]
+          params: [{ chainId: GENLAYER_TESTNET_HEX }]
         });
       } catch (switchErr) {
-        if (switchErr && (switchErr.code === 4902 || String(switchErr.message || '').includes('Unrecognized'))) {
+        try {
           await window.ethereum.request({
             method: 'wallet_addEthereumChain',
             params: [{
-              chainId: GENLAYER_STUDIONET_HEX,
-              chainName: 'GenLayer StudioNet',
+              chainId: GENLAYER_TESTNET_HEX,
+              chainName: 'GenLayer Testnet',
               nativeCurrency: { name: 'GEN', symbol: 'GEN', decimals: 18 },
-              rpcUrls: ['https://studio.genlayer.com/api']
+              rpcUrls: ['https://rpc.testnet-chain.genlayer.com']
             }]
           });
-        }
+        } catch (addErr) {}
       }
-      cid = String(await window.ethereum.request({ method: 'eth_chainId' }) || '').toLowerCase();
-      return ALLOWED_GENLAYER_CHAINS.has(cid);
+      cidNum = parseChainIdNum(await window.ethereum.request({ method: 'eth_chainId' }));
+      walletOnGenLayer = ALLOWED_GENLAYER_CHAIN_IDS.has(cidNum);
+      return walletOnGenLayer;
     } catch (e) {
+      walletOnGenLayer = false;
       return false;
     }
   }
@@ -139,10 +194,10 @@
       if (accounts && accounts[0]) {
         connectedWallet = accounts[0];
         const onGen = await ensureGenLayerTestnet();
-        syncWalletUI();
+        await refreshWalletGenBalance();
         const short = `${connectedWallet.slice(0, 6)}…${connectedWallet.slice(-4)}`;
-        if (getW()) addLog(`🦊 Wallet connected: ${short} (${onGen ? 'GenLayer Testnet ✅' : 'Switch to GenLayer Testnet 61999!'})`, 'good');
-        showToast(onGen ? `🦊 Connected ${short} on GenLayer Testnet!` : `🦊 Connected ${short} — switch wallet to GenLayer Testnet (61999) for on-chain tx!`);
+        if (getW()) addLog(`🦊 Wallet connected: ${short} (${onGen ? `${walletGenBal.toFixed(2)} GEN on GenLayer ✅` : 'Switch to GenLayer Testnet 4221!'})`, 'good');
+        showToast(onGen ? `🦊 Connected ${short} (${walletGenBal.toFixed(2)} GEN)!` : `🦊 Connected ${short} — switch wallet to GenLayer Testnet (4221)!`);
       }
     } catch (e) {
       showToast('Wallet connection required to enter the board!');
@@ -155,18 +210,54 @@
       const accounts = await window.ethereum.request({ method: 'eth_accounts' });
       if (accounts && accounts[0]) {
         connectedWallet = accounts[0];
-        syncWalletUI();
+        await refreshWalletGenBalance();
       }
     } catch (e) {}
   }
 
+  // STRICT GEN PAYMENT (Used for 20% OFF GEN NFT Mint & Real GEN Loan Collateral — MUST SUCCEED ON GENLAYER 4221/61999!)
+  async function sendStrictGenPayment(genAmount, actionLabel) {
+    if (!connectedWallet || typeof window.ethereum === 'undefined') {
+      showToast('🦊 Connect your wallet on GenLayer Testnet first!');
+      return { ok: false };
+    }
+    const onGen = await ensureGenLayerTestnet();
+    const finalCidNum = parseChainIdNum(await window.ethereum.request({ method: 'eth_chainId' }));
+    if (!onGen || !ALLOWED_GENLAYER_CHAIN_IDS.has(finalCidNum)) {
+      showToast(`🛡️ SAFETY BLOCK: Switch wallet to GenLayer Testnet (4221) — chain ${finalCidNum} blocked!`);
+      return { ok: false };
+    }
+    const bal = await refreshWalletGenBalance();
+    if (bal < genAmount) {
+      showToast(`❌ Need ${genAmount} GEN (you have ${bal.toFixed(2)} GEN). Claim free GEN from testnet-faucet.genlayer.foundation!`);
+      return { ok: false };
+    }
+    try {
+      const txHash = await window.ethereum.request({
+        method: 'eth_sendTransaction',
+        params: [{
+          from: connectedWallet,
+          to: GENLAYER_CONTRACT_ADDRESS,
+          value: genToWeiHex(genAmount)
+        }]
+      });
+      genTxCount += 1;
+      setTimeout(refreshWalletGenBalance, 2500);
+      addLog(`⚡ Paid ${genAmount} GEN (chain ${finalCidNum}) for ${actionLabel} (${String(txHash).slice(0, 10)}…)`, 'good');
+      return { ok: true, txHash };
+    } catch (e) {
+      showToast(`❌ ${genAmount} GEN transaction cancelled — ${actionLabel} aborted.`);
+      return { ok: false };
+    }
+  }
+
   async function requestGenTestnetFee(actionLabel) {
     if (!connectedWallet || typeof window.ethereum === 'undefined') return true;
-    // HARD SAFETY LOCK: NEVER send any transaction on Ethereum Mainnet or non-GenLayer chains!
     const onGen = await ensureGenLayerTestnet();
-    if (!onGen) {
-      showToast('🛡️ SAFETY BLOCK: Switch wallet to GenLayer Testnet (61999 / 4221) — Mainnet tx blocked!');
-      addLog(`🛡️ Blocked non-GenLayer tx for ${actionLabel} (Mainnet protection active).`, 'ai');
+    const finalCidNum = parseChainIdNum(await window.ethereum.request({ method: 'eth_chainId' }));
+    if (!onGen || !ALLOWED_GENLAYER_CHAIN_IDS.has(finalCidNum)) {
+      showToast(`🛡️ SAFETY BLOCK: Wallet is on chain ${finalCidNum} — switch to GenLayer Testnet (4221 / 61999). Mainnet tx blocked!`);
+      addLog(`🛡️ Blocked non-GenLayer tx (chain ${finalCidNum}) for ${actionLabel}.`, 'ai');
       return true;
     }
     try {
@@ -179,7 +270,8 @@
         }]
       });
       genTxCount += 1;
-      addLog(`⚡ GEN Testnet Fee → ${GENLAYER_CONTRACT_ADDRESS.slice(0, 8)}… for ${actionLabel} (${String(txHash).slice(0, 10)}…)`, 'ai');
+      setTimeout(refreshWalletGenBalance, 2500);
+      addLog(`⚡ GEN Testnet Fee (chain ${finalCidNum}) → ${GENLAYER_CONTRACT_ADDRESS.slice(0, 8)}… for ${actionLabel} (${String(txHash).slice(0, 10)}…)`, 'ai');
       return true;
     } catch (e) {
       showToast(`GEN fee tx skipped for ${actionLabel} (continuing locally).`);
@@ -289,9 +381,9 @@
   }
 
   const LOAN_OFFERS = {
-    ETH:     { asset: 'ETH',  collateral: '0.10 ETH', principal: 1000, interestPct: 8, termDays: 7 },
-    USDC:    { asset: 'USDC', collateral: '200 USDC', principal: 1400, interestPct: 8, termDays: 7 },
-    USDC_SM: { asset: 'USDC', collateral: '50 USDC',  principal: 350,  interestPct: 8, termDays: 7 }
+    GEN_5:  { asset: 'GEN', genAmount: 5,  collateral: '5 GEN',  principal: 400,  interestPct: 8, termDays: 7 },
+    GEN_15: { asset: 'GEN', genAmount: 15, collateral: '15 GEN', principal: 1200, interestPct: 8, termDays: 7 },
+    GEN_30: { asset: 'GEN', genAmount: 30, collateral: '30 GEN', principal: 2500, interestPct: 8, termDays: 7 }
   };
 
   let selectedSkin = 'hat';
@@ -1321,8 +1413,8 @@
     if (!statusEl) return;
 
     if (!w.loan) {
-      statusEl.innerHTML = 'No active loan. Select ETH or USDC collateral below to borrow MONOLY for 7 days (8% interest).';
-      takeBtn.disabled = false;
+      statusEl.innerHTML = `Wallet GEN: <strong>${walletOnGenLayer ? walletGenBal.toFixed(2) + ' GEN' : 'Switch to GenLayer Testnet (4221)'}</strong><br>No active loan. Lock real Testnet <strong>GEN</strong> collateral below to borrow MONOLY for 7 days (8% interest).`;
+      takeBtn.disabled = !walletOnGenLayer || walletGenBal < 5;
       repayBtn.disabled = true;
     } else {
       const daysLeft = Math.max(0, w.loan.dueDay - w.day);
@@ -1422,15 +1514,19 @@
     renderHUD();
   }
 
-  function takeBankLoan() {
+  async function takeBankLoan() {
     const w = getW();
     if (w.loan) return;
     const key = document.getElementById('loanAsset').value;
-    const offer = LOAN_OFFERS[key] || LOAN_OFFERS.ETH;
+    const offer = LOAN_OFFERS[key];
+    if (!offer) { showToast('ETH & USDC collateral coming soon — select a GEN tier!'); return; }
+    const paid = await sendStrictGenPayment(offer.genAmount, `Loan Collateral (${offer.collateral})`);
+    if (!paid.ok) return;
     const repayTotal = Math.ceil(offer.principal * (1 + offer.interestPct / 100));
-    w.loan = { collateral: offer.collateral, principal: offer.principal, repayTotal, dueDay: w.day + offer.termDays };
+    w.loan = { collateral: offer.collateral, genAmount: offer.genAmount, principal: offer.principal, repayTotal, dueDay: w.day + offer.termDays };
+    w.poolGen = +((w.poolGen || CFG.poolSeedGen) + offer.genAmount).toFixed(2);
     w.player.balance += offer.principal;
-    addLog(`🏦 Bank Loan: Locked ${offer.collateral} → Borrowed +${offer.principal} M (Repay ${repayTotal} M by Day ${w.loan.dueDay})`, 'ai');
+    addLog(`🏦 Bank Loan: Locked ${offer.collateral} on-chain → Borrowed +${offer.principal} M (Repay ${repayTotal} M by Day ${w.loan.dueDay})`, 'ai');
     floatPopup(`🏦 +${offer.principal} M LOAN!`);
     renderHUD();
   }
@@ -1579,24 +1675,23 @@
     if (!pr) {
       const cs = colorSetInfo(tile.color, 'YOU');
       const meta = nftMeta(tile, w.worldId);
-      if (w.player.usdcBal == null) w.player.usdcBal = CFG.starterUsdc;
-      const usdcFull = +(tile.price * 0.005).toFixed(2);
-      const usdcDisc = +(usdcFull * (1 - CFG.usdcNftDiscountPct / 100)).toFixed(2);
-      stats.innerHTML = `<strong>${meta.tokenStr}</strong> <span class="tier-badge ${meta.cls}">${meta.tier} ${meta.rarityMult}×</span> · <strong>${tile.color.toUpperCase()} SET (${cs.owned}/${cs.total})</strong><br>Full Price: <strong>${tile.price} MONOLY</strong> · 💵 USDC (<strong>20% OFF</strong>): <strong>$${usdcDisc.toFixed(2)}</strong> (Bal: $${w.player.usdcBal.toFixed(2)})<br>Base Rent: <strong>${Math.floor(tile.baseRent * meta.rarityMult)}</strong> · Full Set: <strong>2× + Lv.5 HOTEL (${lv5Full} M!)</strong>${boost}`;
+      const genCost = GEN_PRICE_BY_TILE[tile.id] || 5;
+      const canGen = walletOnGenLayer && walletGenBal >= genCost;
+      stats.innerHTML = `<strong>${meta.tokenStr}</strong> <span class="tier-badge ${meta.cls}">${meta.tier} ${meta.rarityMult}×</span> · <strong>${tile.color.toUpperCase()} SET (${cs.owned}/${cs.total})</strong><br>Full Price: <strong>${tile.price} MONOLY</strong> · 🧠 Testnet GEN (<strong>20% OFF</strong>): <strong>${genCost} GEN</strong> (Wallet: <strong>${walletOnGenLayer ? walletGenBal.toFixed(2) + ' GEN' : 'Not on 4221'}</strong>)<br>Base Rent: <strong>${Math.floor(tile.baseRent * meta.rarityMult)}</strong> · Full Set: <strong>2× + Lv.5 HOTEL (${lv5Full} M!)</strong>${boost}`;
       if (w.player.pos === tileId && w.player.debt === 0) {
         const b = document.createElement('button');
         b.className = 'comic-btn btn-green';
         b.textContent = `🏠 BUY (${tile.price} M)`;
         b.disabled = w.player.balance < tile.price;
-        b.onclick = () => { buyProperty(tileId, false); closeDeedModal(); };
+        b.onclick = () => { buyProperty(tileId, false, 0); closeDeedModal(); };
         acts.appendChild(b);
 
-        const bu = document.createElement('button');
-        bu.className = 'comic-btn btn-blue';
-        bu.textContent = `💵 USDC 20% OFF ($${usdcDisc.toFixed(2)})`;
-        bu.disabled = w.player.usdcBal < usdcDisc;
-        bu.onclick = () => { buyProperty(tileId, true, usdcDisc); closeDeedModal(); };
-        acts.appendChild(bu);
+        const bg = document.createElement('button');
+        bg.className = 'comic-btn btn-blue';
+        bg.textContent = canGen ? `🧠 BUY (${genCost} GEN · 20% OFF)` : `🔒 NEED ${genCost} GEN`;
+        bg.disabled = !canGen;
+        bg.onclick = async () => { const ok = await buyProperty(tileId, true, genCost); if (ok) closeDeedModal(); };
+        acts.appendChild(bg);
       }
       const p = document.createElement('button');
       p.className = 'comic-btn btn-white'; p.textContent = 'PASS / CLOSE'; p.onclick = closeDeedModal;
@@ -1667,22 +1762,23 @@
   }
   function closeDeedModal() { document.getElementById('deedModal').classList.add('hidden'); }
 
-  async function buyProperty(tileId, useUsdc = false, usdcCost = 0) {
+  async function buyProperty(tileId, useGen = false, genCost = 0) {
     const w = getW(), p = w.player, tile = TILES[tileId];
-    if (w.properties[tileId] || p.debt > 0) return;
-    await requestGenTestnetFee(`Mint ${tile.name}`);
+    if (w.properties[tileId] || p.debt > 0) return false;
     const meta = nftMeta(tile, w.worldId);
-    if (useUsdc) {
-      if (p.usdcBal == null) p.usdcBal = CFG.starterUsdc;
-      if (p.usdcBal < usdcCost) return;
-      p.usdcBal = +(p.usdcBal - usdcCost).toFixed(2);
-      w.poolUsdc = +((w.poolUsdc || CFG.poolSeedUsdc) + usdcCost).toFixed(2);
+    if (useGen) {
+      // STRICT REAL TESTNET GEN PAYMENT — blocks if insufficient GEN or tx cancelled or non-GenLayer chain!
+      const paid = await sendStrictGenPayment(genCost, `Mint ${meta.tokenStr} ${tile.name}`);
+      if (!paid.ok) return false;
+      w.poolGen = +((w.poolGen || CFG.poolSeedGen) + genCost).toFixed(2);
+      w.poolUsdc = +((w.poolUsdc || CFG.poolSeedUsdc) + genCost * CFG.genPriceUsd).toFixed(2);
       collectActionTax(tile.price, true);
       w.properties[tileId] = { ownerId: 'YOU', ownerName: p.name, level: 1, staked: true, tokenId: meta.tokenId, tier: meta.tier };
-      addLog(`💵 Minted ${meta.tokenStr} [${meta.tier}] ${tile.name} with $${usdcCost.toFixed(2)} USDC (20% OFF → Pool Treasury)!`, 'good');
-      floatPopup(`💵 MINTED ${meta.tokenStr}!`);
+      addLog(`🧠 Minted ${meta.tokenStr} [${meta.tier}] ${tile.name} for ${genCost} GEN (20% OFF → Pool Treasury)!`, 'good');
+      floatPopup(`🧠 MINTED ${meta.tokenStr}!`);
     } else {
-      if (p.balance < tile.price) return;
+      if (p.balance < tile.price) return false;
+      await requestGenTestnetFee(`Mint ${tile.name}`);
       p.balance -= tile.price;
       collectActionTax(tile.price, true);
       w.properties[tileId] = { ownerId: 'YOU', ownerName: p.name, level: 1, staked: true, tokenId: meta.tokenId, tier: meta.tier };
@@ -1690,6 +1786,7 @@
       floatPopup(`🏠 MINTED ${meta.tokenStr}!`);
     }
     renderHUD();
+    return true;
   }
 
   function toggleStake(tileId) {
