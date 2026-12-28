@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Fredoka:wght@600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=3d18" />
+  <link rel="stylesheet" href="style.css?v=3d19" />
 </head>
 <body>
 
@@ -30,9 +30,10 @@
           <label for="selectStartWorld">CHOOSE WORLD (MAX 5 / WALLET)</label>
           <select id="selectStartWorld" class="comic-select start-world-sel"></select>
         </div>
-        <button id="btnStartGame" class="comic-btn btn-start">▶ START GAME!</button>
+        <button id="btnStartConnect" class="comic-btn btn-blue btn-start" style="font-size:1.45rem;">🦊 CONNECT WALLET</button>
+        <button id="btnStartGame" class="comic-btn btn-start" disabled>🔒 CONNECT WALLET TO PLAY</button>
       </div>
-      <div class="select-hint">Progress auto-saves! Switch between up to <strong>5 Worlds</strong> per wallet · Offline rivals keep rolling &amp; paying you rent!</div>
+      <div class="select-hint">GenLayer Testnet Contract: <code>0xe3B2248A06D83b733fb9E0B7F51a5d2e21cBf5D3</code> · Connect MetaMask or Rabby to enter!</div>
     </div>
   </section>
 
@@ -287,7 +288,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="three.min.js?v=3d18"></script>
-  <script src="app.js?v=3d18"></script>
+  <script src="three.min.js?v=3d19"></script>
+  <script src="app.js?v=3d19"></script>
 </body>
 </html>

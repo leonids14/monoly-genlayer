@@ -28,6 +28,7 @@
   const TOTAL_NFTS = 15;
 
   const COLLECTION_SUPPLY = 499;
+  const GENLAYER_CONTRACT_ADDRESS = '0xe3B2248A06D83b733fb9E0B7F51a5d2e21cBf5D3';
   const GEN_TESTNET_FEE_WEI = '0x5af3107a4000'; // 0.0001 GEN testnet fee tx
 
   const CFG = {
@@ -58,32 +59,72 @@
     return { tokenId, tokenStr, tier: r.tier, cls: r.cls, rarityMult: r.mult };
   }
 
-  // Wallet State (EIP-1193 MetaMask / Rabby + small GEN testnet fee tx)
+  // Wallet State (EIP-1193 MetaMask / Rabby REQUIRED before playing + small GEN testnet fee tx)
   let connectedWallet = null;
   let genTxCount = 0;
 
+  function syncWalletUI() {
+    const startConnect = document.getElementById('btnStartConnect');
+    const startGame = document.getElementById('btnStartGame');
+    const hudBtn = document.getElementById('btnConnectWallet');
+    const skinObj = SKINS.find(s => s.id === selectedSkin) || SKINS[0];
+    if (connectedWallet) {
+      const short = `${connectedWallet.slice(0, 6)}…${connectedWallet.slice(-4)}`;
+      if (startConnect) {
+        startConnect.textContent = `✅ ${short}`;
+        startConnect.classList.remove('btn-blue');
+        startConnect.classList.add('btn-yellow');
+      }
+      if (startGame) {
+        startGame.disabled = false;
+        startGame.textContent = `▶ PLAY AS ${skinObj.name.toUpperCase()}!`;
+      }
+      if (hudBtn) {
+        hudBtn.textContent = `🦊 ${short}`;
+        hudBtn.classList.remove('btn-blue');
+        hudBtn.classList.add('btn-green');
+      }
+    } else {
+      if (startConnect) {
+        startConnect.textContent = '🦊 CONNECT WALLET';
+        startConnect.classList.remove('btn-yellow');
+        startConnect.classList.add('btn-blue');
+      }
+      if (startGame) {
+        startGame.disabled = true;
+        startGame.textContent = '🔒 CONNECT WALLET TO PLAY';
+      }
+    }
+  }
+
   async function connectGenWallet() {
     if (typeof window.ethereum === 'undefined') {
-      showToast('No MetaMask/Rabby detected — playing in local Testnet Demo mode!');
+      showToast('Please install MetaMask or Rabby wallet to play MONOLY on GenLayer!');
       return;
     }
     try {
       const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
       if (accounts && accounts[0]) {
         connectedWallet = accounts[0];
+        syncWalletUI();
         const short = `${connectedWallet.slice(0, 6)}…${connectedWallet.slice(-4)}`;
-        const btn = document.getElementById('btnConnectWallet');
-        if (btn) {
-          btn.textContent = `🦊 ${short}`;
-          btn.classList.remove('btn-blue');
-          btn.classList.add('btn-green');
-        }
-        addLog(`🦊 Wallet connected: ${short} (GenLayer Testnet ready!)`, 'good');
-        showToast(`🦊 Connected ${short}! Actions will prompt tiny 0.0001 GEN testnet fee tx.`);
+        if (getW()) addLog(`🦊 Wallet connected: ${short} → Contract ${GENLAYER_CONTRACT_ADDRESS.slice(0, 8)}…`, 'good');
+        showToast(`🦊 Connected ${short}! Ready to play on GenLayer.`);
       }
     } catch (e) {
-      showToast('Wallet connection cancelled — continuing in Demo mode.');
+      showToast('Wallet connection required to enter the board!');
     }
+  }
+
+  async function checkExistingWallet() {
+    if (typeof window.ethereum === 'undefined') return;
+    try {
+      const accounts = await window.ethereum.request({ method: 'eth_accounts' });
+      if (accounts && accounts[0]) {
+        connectedWallet = accounts[0];
+        syncWalletUI();
+      }
+    } catch (e) {}
   }
 
   async function requestGenTestnetFee(actionLabel) {
@@ -93,12 +134,12 @@
         method: 'eth_sendTransaction',
         params: [{
           from: connectedWallet,
-          to: connectedWallet, // self-fee ping on testnet until contract address is deployed
+          to: GENLAYER_CONTRACT_ADDRESS,
           value: GEN_TESTNET_FEE_WEI
         }]
       });
       genTxCount += 1;
-      addLog(`⚡ GEN Testnet Fee signed for ${actionLabel} (${String(txHash).slice(0, 10)}…)`, 'ai');
+      addLog(`⚡ GEN Testnet Fee → ${GENLAYER_CONTRACT_ADDRESS.slice(0, 8)}… for ${actionLabel} (${String(txHash).slice(0, 10)}…)`, 'ai');
       return true;
     } catch (e) {
       showToast(`GEN fee tx skipped for ${actionLabel} (continuing locally).`);
@@ -1096,8 +1137,14 @@
     }
     const sb = document.getElementById('btnStartGame');
     if (sb) {
-      const chosenW = selW ? Number(selW.value) : 1;
-      sb.textContent = worlds[chosenW] ? `▶ CONTINUE AS ${cur.name.toUpperCase()}!` : `▶ PLAY AS ${cur.name.toUpperCase()}!`;
+      if (!connectedWallet) {
+        sb.disabled = true;
+        sb.textContent = '🔒 CONNECT WALLET TO PLAY';
+      } else {
+        const chosenW = selW ? Number(selW.value) : 1;
+        sb.disabled = false;
+        sb.textContent = worlds[chosenW] ? `▶ CONTINUE AS ${cur.name.toUpperCase()}!` : `▶ PLAY AS ${cur.name.toUpperCase()}!`;
+      }
     }
   }
 
@@ -1929,6 +1976,10 @@
     document.getElementById('selectStartWorld').onchange = () => renderSelectScreen();
 
     document.getElementById('btnStartGame').onclick = () => {
+      if (!connectedWallet) {
+        showToast('🦊 Please connect your wallet first to play MONOLY!');
+        return;
+      }
       playerName = document.getElementById('inputMogulName').value.trim() || 'Leonix';
       currentWorldId = Number(document.getElementById('selectStartWorld').value) || 1;
       document.getElementById('screenSelect').classList.add('hidden');
@@ -1989,8 +2040,12 @@
     if (wdAssetEl) wdAssetEl.onchange = renderBankModal;
     const wdAmtEl = document.getElementById('withdrawAmt');
     if (wdAmtEl) wdAmtEl.oninput = renderBankModal;
+    const scEl = document.getElementById('btnStartConnect');
+    if (scEl) scEl.onclick = connectGenWallet;
     const cwEl = document.getElementById('btnConnectWallet');
     if (cwEl) cwEl.onclick = connectGenWallet;
+    syncWalletUI();
+    checkExistingWallet();
     const helpBtn = document.getElementById('btnOpenHelp');
     if (helpBtn) helpBtn.onclick = () => document.getElementById('helpModal').classList.remove('hidden');
     const closeHelp = document.getElementById('btnCloseHelp');
