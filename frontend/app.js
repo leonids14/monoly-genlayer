@@ -29,6 +29,8 @@
 
   const COLLECTION_SUPPLY = 499;
   const GENLAYER_CONTRACT_ADDRESS = '0xe3B2248A06D83b733fb9E0B7F51a5d2e21cBf5D3';
+  const GENLAYER_STUDIONET_HEX = '0xf22f'; // 61999 (studio.genlayer.com)
+  const ALLOWED_GENLAYER_CHAINS = new Set(['0xf22f', '0x107d']); // 61999 StudioNet, 4221 Bradbury/Clarke Testnet
   const GEN_TESTNET_FEE_WEI = '0x5af3107a4000'; // 0.0001 GEN testnet fee tx
 
   const CFG = {
@@ -97,6 +99,36 @@
     }
   }
 
+  async function ensureGenLayerTestnet() {
+    if (typeof window.ethereum === 'undefined') return false;
+    try {
+      let cid = String(await window.ethereum.request({ method: 'eth_chainId' }) || '').toLowerCase();
+      if (ALLOWED_GENLAYER_CHAINS.has(cid)) return true;
+      try {
+        await window.ethereum.request({
+          method: 'wallet_switchEthereumChain',
+          params: [{ chainId: GENLAYER_STUDIONET_HEX }]
+        });
+      } catch (switchErr) {
+        if (switchErr && (switchErr.code === 4902 || String(switchErr.message || '').includes('Unrecognized'))) {
+          await window.ethereum.request({
+            method: 'wallet_addEthereumChain',
+            params: [{
+              chainId: GENLAYER_STUDIONET_HEX,
+              chainName: 'GenLayer StudioNet',
+              nativeCurrency: { name: 'GEN', symbol: 'GEN', decimals: 18 },
+              rpcUrls: ['https://studio.genlayer.com/api']
+            }]
+          });
+        }
+      }
+      cid = String(await window.ethereum.request({ method: 'eth_chainId' }) || '').toLowerCase();
+      return ALLOWED_GENLAYER_CHAINS.has(cid);
+    } catch (e) {
+      return false;
+    }
+  }
+
   async function connectGenWallet() {
     if (typeof window.ethereum === 'undefined') {
       showToast('Please install MetaMask or Rabby wallet to play MONOLY on GenLayer!');
@@ -106,10 +138,11 @@
       const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
       if (accounts && accounts[0]) {
         connectedWallet = accounts[0];
+        const onGen = await ensureGenLayerTestnet();
         syncWalletUI();
         const short = `${connectedWallet.slice(0, 6)}…${connectedWallet.slice(-4)}`;
-        if (getW()) addLog(`🦊 Wallet connected: ${short} → Contract ${GENLAYER_CONTRACT_ADDRESS.slice(0, 8)}…`, 'good');
-        showToast(`🦊 Connected ${short}! Ready to play on GenLayer.`);
+        if (getW()) addLog(`🦊 Wallet connected: ${short} (${onGen ? 'GenLayer Testnet ✅' : 'Switch to GenLayer Testnet 61999!'})`, 'good');
+        showToast(onGen ? `🦊 Connected ${short} on GenLayer Testnet!` : `🦊 Connected ${short} — switch wallet to GenLayer Testnet (61999) for on-chain tx!`);
       }
     } catch (e) {
       showToast('Wallet connection required to enter the board!');
@@ -129,6 +162,13 @@
 
   async function requestGenTestnetFee(actionLabel) {
     if (!connectedWallet || typeof window.ethereum === 'undefined') return true;
+    // HARD SAFETY LOCK: NEVER send any transaction on Ethereum Mainnet or non-GenLayer chains!
+    const onGen = await ensureGenLayerTestnet();
+    if (!onGen) {
+      showToast('🛡️ SAFETY BLOCK: Switch wallet to GenLayer Testnet (61999 / 4221) — Mainnet tx blocked!');
+      addLog(`🛡️ Blocked non-GenLayer tx for ${actionLabel} (Mainnet protection active).`, 'ai');
+      return true;
+    }
     try {
       const txHash = await window.ethereum.request({
         method: 'eth_sendTransaction',
