@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MONOLY! — 3D Toy-Box Classic Board Game</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Fredoka:wght@600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=3d18" />
+</head>
+<body>
+
+  <!-- ======================================================================
+       SCREEN 1: CHARACTER SELECT OVERLAY (FRAME 1)
+       ====================================================================== -->
+  <section id="screenSelect" class="select-screen">
+    <div class="select-card">
+      <div class="logo-hero">MONOLY!</div>
+      <div class="hero-sub">CLASSIC 3D TOY-BOX BOARD · EXCLUSIVE NFTs · GENLAYER EDITION</div>
+
+      <div class="pedestal-stage" id="selectStage"></div>
+
+      <div class="select-controls">
+        <div class="input-group">
+          <label for="inputMogulName">ENTER MOGUL NAME</label>
+          <input id="inputMogulName" type="text" maxlength="14" value="Leonix" placeholder="Your name..." />
+        </div>
+        <div class="input-group">
+          <label for="selectStartWorld">CHOOSE WORLD (MAX 5 / WALLET)</label>
+          <select id="selectStartWorld" class="comic-select start-world-sel"></select>
+        </div>
+        <button id="btnStartGame" class="comic-btn btn-start">▶ START GAME!</button>
+      </div>
+      <div class="select-hint">Progress auto-saves! Switch between up to <strong>5 Worlds</strong> per wallet · Offline rivals keep rolling &amp; paying you rent!</div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       SCREEN 2: FULL-VIEWPORT 3D WEBGL TABLETOP + MINIMAL CORNER HUD (FRAME 2)
+       ====================================================================== -->
+  <div id="screenGame" class="game-viewport hidden">
+    <!-- 100% FULLSCREEN THREE.JS 3D CANVAS -->
+    <canvas id="canvas3d"></canvas>
+
+    <!-- FLOATING POPUP LAYER (+250 GO!, +72 RENT!) -->
+    <div id="floatLayer" class="float-layer"></div>
+
+    <!-- TOP-LEFT: MONOLY LOGO + COMPACT PLAYER/ROLLS + LAPS, NFTs, BTC BONUS -->
+    <div class="hud-top-left">
+      <div class="hud-logo">MONOLY!</div>
+      <div class="hud-player-col">
+        <div class="hud-player-row">
+          <div class="player-pill">
+            <span id="hudAvatar" class="hud-avatar"></span>
+            <div class="player-meta">
+              <div id="hudName" class="hud-name">Leonix</div>
+              <div id="hudBalance" class="hud-bal">1,500 MONOLY</div>
+            </div>
+          </div>
+          <div class="mini-pill bg-yellow" title="Lap Streak Bonus: +0.25 (1L), +0.5 (2L), +0.75 (3-4L), +1.0 (5L), +1.5 (10L), +2.0 (20L), +3.0 MAX (50L)">🏁 <span id="hudLaps">0 (+0×)</span></div>
+          <div class="mini-pill bg-pink">🏠 <span id="hudOwned">0/15</span></div>
+          <div id="hudBoostPill" class="mini-pill bg-green hidden">⚡ +50% GEN/ETH</div>
+        </div>
+        <div class="mini-pill bg-cream hud-rolls-pill" title="8 Free Rolls (recharges +1 every 2h) + up to 5 Paid Bonus Rolls = Max 13/day">
+          🎲 <span id="hudRolls">8/8 Free + 0 Bonus (Max 13)</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- TOP-RIGHT: WALLET CONNECT + HOW TO PLAY + POOL/BURN COIN + WORLD SELECTOR -->
+    <div class="hud-top-right">
+      <button id="btnConnectWallet" class="comic-btn btn-blue hud-wallet-btn" title="Connect MetaMask / Rabby for GenLayer Testnet GEN fee tx">🦊 Connect</button>
+      <button id="btnOpenHelp" class="comic-btn btn-white hud-coin-btn" title="How to Play MONOLY!">❓</button>
+      <button id="btnTogglePool" class="comic-btn btn-yellow hud-coin-btn" title="MONOLY Staking Pool &amp; Burn Stats">🪙</button>
+      <select id="worldSelect" class="comic-select" title="Switch or open any Classic World (max 5 per wallet)"></select>
+    </div>
+
+    <!-- MID-RIGHT SIDE TABS: BANK -> MY NFTs -> LEADERBOARD -> GM -->
+    <div class="hud-mid-right">
+      <button id="btnOpenBank" class="comic-btn btn-orange">🏦 Bank</button>
+      <button id="btnToggleNFTs" class="comic-btn btn-white">🏠 My NFTs</button>
+      <button id="btnToggleLB" class="comic-btn btn-yellow">🏆 Leaderboard</button>
+      <button id="btnOpenGM" class="comic-btn btn-gm" title="Game Master Controls">👑 GM</button>
+    </div>
+
+    <!-- LOWER-RIGHT CORNER: LOG -->
+    <div class="hud-bottom-right">
+      <button id="btnToggleLog" class="comic-btn btn-white">📜 Log</button>
+    </div>
+
+    <!-- SLIDE-OUT FIELD LEADERBOARD DRAWER (CLEAN PLAYER VIEW — ZERO BOT LABELS!) -->
+    <aside id="drawerLB" class="corner-drawer drawer-left hidden">
+      <div class="drawer-hd">
+        <span>🏆 FIELD LEADERBOARD</span>
+        <button class="close-x" data-close="drawerLB">✕</button>
+      </div>
+      <div class="mini-sub" id="lbSub">Top Moguls in World #1</div>
+      <div id="leaderboardList" class="lb-list"></div>
+      <div class="drawer-footer">
+        <span class="mini-sub">Extra rolls: <strong id="hudExtra">0/5</strong></span>
+        <button id="btnBuyRoll" class="comic-btn btn-blue">+1 Roll (60 M)</button>
+      </div>
+    </aside>
+
+    <!-- SLIDE-OUT MONOLY POOL & BURN DRAWER -->
+    <aside id="drawerPool" class="corner-drawer drawer-right drawer-pool hidden">
+      <div class="drawer-hd">
+        <span>🪙 MONOLY POOL &amp; BURN</span>
+        <button class="close-x" data-close="drawerPool">✕</button>
+      </div>
+      <div class="pool-stats-grid">
+        <div class="pool-stat-card bg-cream">
+          <div class="mini-sub">🏦 Staking Pool (70%)</div>
+          <strong id="hudPool" class="pool-val">0 M</strong>
+        </div>
+        <div class="pool-stat-card bg-pink">
+          <div class="mini-sub">🔥 Total Burned (30%)</div>
+          <strong id="hudBurned" class="pool-val">0 M</strong>
+        </div>
+      </div>
+      <div class="mini-sub">5% tax on real human actions (70% Pool · 30% Burn). <strong>Rules:</strong> Bots cannot inflate Pool; complete <strong>8/8 daily rolls</strong> to claim your staked share!</div>
+      <button id="btnClaimYield" class="comic-btn btn-green" style="width:100%;">🔒 DO 8 ROLLS TO CLAIM (0/8)</button>
+    </aside>
+
+    <!-- SLIDE-OUT MY NFTs DRAWER -->
+    <aside id="drawerNFTs" class="corner-drawer drawer-right drawer-nfts hidden">
+      <div class="drawer-hd">
+        <span>🏠 MY EXCLUSIVE NFTs</span>
+        <button class="close-x" data-close="drawerNFTs">✕</button>
+      </div>
+      <div id="myPropsList" class="props-list"></div>
+    </aside>
+
+    <!-- SEPARATE BOARD LOG DRAWER (LOWER-RIGHT ABOVE LOG BUTTON) -->
+    <aside id="drawerLog" class="corner-drawer drawer-log hidden">
+      <div class="drawer-hd">
+        <span>📜 BOARD LOG</span>
+        <button class="close-x" data-close="drawerLog">✕</button>
+      </div>
+      <div id="eventLog" class="event-log" style="max-height:360px;"></div>
+    </aside>
+
+    <!-- BOTTOM-CENTER ACTION DOCK (BIG GREEN ROLL BUTTON + JAIL/DEBT ALERTS) -->
+    <div class="hud-bottom">
+      <div id="jailAlert" class="status-strip jail-strip hidden">
+        <span>🚔 <strong>IN JAIL!</strong> Roll a 6 to escape free or pay bail.</span>
+        <button id="btnPayBail" class="comic-btn btn-orange">🔓 PAY BAIL (120 M)</button>
+      </div>
+      <div id="debtAlert" class="status-strip debt-strip hidden">
+        <span id="debtText">❄️ <strong>PROPERTIES FROZEN!</strong> Pay debt or sell an NFT.</span>
+        <button id="btnPayDebt" class="comic-btn btn-green">💸 PAY DEBT</button>
+      </div>
+      <div class="roll-row">
+        <button id="btnRoll" class="comic-btn btn-roll">🎲 ROLL DICE!</button>
+        <button id="btnBuyRollMain" class="comic-btn btn-blue btn-buy-roll">⭐ +1 BONUS ROLL (60 M · <span id="hudExtraMain">0/5</span>)</button>
+      </div>
+      <div class="turn-pill">
+        <span id="rollTimerText">⏱ Free rolls full (8/8) · +1 every 2h</span> · <span id="turnFeed">Click any 3D shop or hit <strong>ROLL DICE!</strong></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       PROPERTY DEED POPUP MODAL (FRAME 3)
+       ====================================================================== -->
+  <div id="deedModal" class="modal-backdrop hidden">
+    <div class="deed-card">
+      <div id="deedStrip" class="deed-strip">BTC BLVD · EXCLUSIVE NFT</div>
+      <div class="deed-body">
+        <div id="deedVisual" class="deed-shop-preview"></div>
+        <div id="deedStats" class="deed-stats"></div>
+      </div>
+      <div id="deedActions" class="deed-actions"></div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       BANK OF MONOLY MODAL (COLLATERALIZED ETH/USDC LOANS + LIVE NFT BIDS)
+       ====================================================================== -->
+  <div id="bankModal" class="modal-backdrop hidden">
+    <div class="bank-card">
+      <div class="bank-header">
+        <span>🏦 BANK OF MONOLY — LOANS &amp; NFT AUCTION HOUSE</span>
+        <button id="btnCloseBank" class="comic-btn btn-red">✕</button>
+      </div>
+      <div class="bank-body">
+        <div class="bank-box">
+          <div class="bank-box-title">💳 COLLATERALIZED LOAN (7-DAY TERM · 8% INTEREST)</div>
+          <div class="mini-sub">Lock ETH or USDC collateral (70% LTV) to borrow MONOLY instantly. Repay within 7 days or Bank liquidates collateral!</div>
+          <div id="bankLoanStatus" class="loan-status"></div>
+          <div class="bank-row">
+            <select id="loanAsset" class="comic-select">
+              <option value="ETH">0.10 ETH Collateral → Borrow 1,000 M</option>
+              <option value="USDC">200 USDC Collateral → Borrow 1,400 M</option>
+              <option value="USDC_SM">50 USDC Collateral → Borrow 350 M</option>
+            </select>
+            <button id="btnTakeLoan" class="comic-btn btn-green">💰 BORROW</button>
+            <button id="btnRepayLoan" class="comic-btn btn-yellow">✅ REPAY</button>
+          </div>
+        </div>
+
+        <div class="bank-box">
+          <div class="bank-box-title">🌊 TESTNET MONOLY / GEN / USDC POOL &amp; CASH OUT (5% DISCOUNT)</div>
+          <div class="mini-sub">Treasury-backed floating rate (cannot go insolvent!) · Testnet min <strong>$1 eq.</strong> after <strong>5+ laps</strong> · <strong>5% Bank discount</strong> feeds Pool &amp; Burn.</div>
+          <div id="bankWithdrawStatus" class="loan-status"></div>
+          <div class="bank-row">
+            <select id="withdrawAsset" class="comic-select">
+              <option value="GEN">GEN (Testnet Pool)</option>
+              <option value="USDC">USDC (Treasury)</option>
+              <option value="ETH">ETH ($3,000/ETH)</option>
+            </select>
+            <input id="withdrawAmt" type="number" min="100" step="100" value="500" class="comic-select" style="width:115px;" />
+            <button id="btnWithdraw" class="comic-btn btn-green">💸 SELL TO POOL</button>
+          </div>
+        </div>
+
+        <div class="bank-box">
+          <div class="bank-box-title">🔨 LIVE NFT AUCTIONS (PLAYER BIDS)</div>
+          <div class="mini-sub">List your NFTs from <strong>My NFTs</strong> or Deed modal to receive bids from other players in this World, or instant-sell to the Bank wallet!</div>
+          <div id="bankAuctionsList" class="auctions-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       HOW TO PLAY QUICK GUIDE MODAL
+       ====================================================================== -->
+  <div id="helpModal" class="modal-backdrop hidden">
+    <div class="bank-card">
+      <div class="bank-header">
+        <span>❓ HOW TO PLAY MONOLY! (GENLAYER TESTNET)</span>
+        <button id="btnCloseHelp" class="comic-btn btn-red">✕</button>
+      </div>
+      <div class="bank-body" style="font-size:0.82rem;line-height:1.5;">
+        <div class="bank-box">
+          <div>🎲 <strong>1. Roll &amp; Build Lap Streak:</strong> Get <strong>8 free rolls/day</strong> (+1 every 2h, up to 5 bonus rolls). Every lap boosts GO, Lotto, Spin &amp; AI Chance rewards (<strong>+0.25×</strong> → <strong>+1×</strong> at 5L → <strong>+1.5×</strong> at 10L → <strong>+2×</strong> at 20L → <strong>+3× MAX</strong> at 50L)!</div>
+          <div>🏠 <strong>2. Collect the 499-NFT Collection (5 Tiers):</strong> Buy exclusive property deeds at full price in <strong>MONOLY</strong> or <strong>20% OFF in USDC</strong> (feeds the Pool Treasury). Tiers: <strong>Basic</strong> (1×) · <strong>Uncommon</strong> (1.15×) · <strong>Rare</strong> (1.35×) · <strong>Epic</strong> (1.6×) · <strong>Legendary</strong> (2×)!</div>
+          <div>🔨 <strong>3. Bid &amp; Flip:</strong> Click any rival-owned property on the board to place a <strong>1.15×–1.5× buyout bid</strong>, or accept rival offers on your own NFTs!</div>
+          <div>🪙 <strong>4. Pool, Burn &amp; Anti-Whale Taxes:</strong> 5% tax on human actions (70% Pool / 30% Burn). Finish <strong>8/8 daily rolls</strong> to claim Staked Pool yield. Watch out for 5% City Tax &amp; AI Chance <strong>CITY OVERTAX</strong> (0% if 0 NFTs, up to 30% cap for whales)!</div>
+          <div>🦊 <strong>5. GenLayer Testnet Wallet &amp; Pool:</strong> Connect MetaMask/Rabby to sign tiny <strong>0.0001 GEN</strong> testnet fee transactions on-chain, and swap MONOLY → <strong>GEN / USDC / ETH</strong> in <strong>🏦 Bank</strong> after 5+ laps (5% discount, floating solvent price).</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       SEPARATE GAME MASTER (GM) CONTROL ROOM (HIDDEN FROM PLAYERS)
+       ====================================================================== -->
+  <div id="gmModal" class="modal-backdrop hidden">
+    <div class="gm-card">
+      <div class="gm-header">
+        <span>👑 GAME MASTER CONTROL ROOM (ADMIN ONLY)</span>
+        <button id="btnCloseGM" class="comic-btn btn-red">✕</button>
+      </div>
+      <div class="gm-body">
+        <div class="gm-section">
+          <strong>AUTO-SCALING BOT ENGINE (HIDDEN FROM PLAYERS)</strong>
+          <p class="mini-sub">Maintains 6 active rollers per World so NFT owners always get rent traffic. Bots step out automatically as real humans join.</p>
+          <div class="gm-stats">
+            <div>👤 Humans: <strong id="gmHumans">1</strong></div>
+            <div>🤖 Hidden Bots: <strong id="gmBots">5</strong></div>
+            <div>🏦 Board Pool: <strong id="gmTreasury">0 M</strong></div>
+            <div>🔥 Burned: <strong id="gmBurned">0 M</strong></div>
+          </div>
+          <div class="gm-btn-row">
+            <button id="btnGmAddHuman" class="comic-btn btn-green">+ Simulate Human Join</button>
+            <button id="btnGmRemHuman" class="comic-btn btn-orange">- Simulate Human Leave</button>
+          </div>
+        </div>
+        <div class="gm-section">
+          <strong>ROSTER TRUTH (HUMANS vs BOTS)</strong>
+          <div id="gmRoster" class="gm-roster"></div>
+        </div>
+        <div class="gm-section">
+          <strong>GENLAYER ORACLE &amp; DAY CONTROLS</strong>
+          <div class="gm-btn-row">
+            <button id="btnGmBoost" class="comic-btn btn-yellow">⚡ Toggle GEN/ETH/USDC +50% Boost</button>
+            <button id="btnGmNextDay" class="comic-btn btn-white">☀️ Next Day (Reset 8 Rolls)</button>
+            <button id="btnGmReset" class="comic-btn btn-red">↻ Reset World</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="three.min.js?v=3d18"></script>
+  <script src="app.js?v=3d18"></script>
+</body>
+</html>
