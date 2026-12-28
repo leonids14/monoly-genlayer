@@ -618,12 +618,13 @@ html, body {
   color: var(--yellow);
   -webkit-text-stroke: 1.8px var(--ink);
   text-shadow: 4px 4px 0 var(--ink);
-  animation: floatUp 1.5s ease-out forwards;
+  animation: floatUp 2.6s ease-out forwards;
 }
 @keyframes floatUp {
-  0%   { opacity: 0; transform: translate(-50%, 15px) scale(0.7); }
-  20%  { opacity: 1; transform: translate(-50%, -10px) scale(1.12); }
-  100% { opacity: 0; transform: translate(-50%, -85px) scale(1); }
+  0%   { opacity: 0; transform: translate(-50%, 16px) scale(0.75); }
+  14%  { opacity: 1; transform: translate(-50%, -6px) scale(1.08); }
+  75%  { opacity: 1; transform: translate(-50%, -38px) scale(1.0); }
+  100% { opacity: 0; transform: translate(-50%, -88px) scale(0.96); }
 }
 
 /* MODALS (DEED + GM) */

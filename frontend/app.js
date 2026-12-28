@@ -30,7 +30,7 @@
   const COLLECTION_SUPPLY = 499;
   const GENLAYER_CONTRACT_ADDRESS = '0xe3B2248A06D83b733fb9E0B7F51a5d2e21cBf5D3';
   const GENLAYER_TESTNET_HEX = '0x107d'; // 4221 (GenLayer Testnet Bradbury/Clarke — 100 GEN faucet!)
-  const ALLOWED_GENLAYER_CHAIN_IDS = new Set([4221, 61999]); // 4221 Testnet, 61999 StudioNet
+  const ALLOWED_GENLAYER_CHAIN_IDS = new Set([4221]); // STRICTLY GenLayer Testnet (4221) — NOT StudioNet (61999) or Mainnet!
   const GEN_TESTNET_FEE_WEI = '0x5af3107a4000'; // 0.0001 GEN testnet fee tx
 
   // Scaled Testnet GEN prices (20% OFF tier): First 2 Brown NFTs = 5 GEN, scaling up to 40 GEN (Diamond Tower)
@@ -553,13 +553,27 @@
     if (w.logs.length > 35) w.logs.pop();
   }
 
-  function floatPopup(text) {
+  const popupQueue = [];
+  let popupBusy = false;
+
+  function drainPopupQueue() {
+    if (popupBusy || !popupQueue.length) return;
+    popupBusy = true;
+    const text = popupQueue.shift();
     const layer = document.getElementById('floatLayer');
     const el = document.createElement('div');
     el.className = 'float-pop';
     el.textContent = text;
     layer.appendChild(el);
-    setTimeout(() => el.remove(), 1550);
+    setTimeout(() => el.remove(), 2650);
+    setTimeout(() => { popupBusy = false; drainPopupQueue(); }, 750);
+  }
+
+  function floatPopup(text) {
+    popupQueue.push(text);
+    drainPopupQueue();
+    const tf = document.getElementById('turnFeed');
+    if (tf) tf.innerHTML = `<strong>${text}</strong>`;
   }
 
   function showToast(msg) {
@@ -567,7 +581,7 @@
     el.textContent = msg;
     el.classList.remove('hidden');
     clearTimeout(el._t);
-    el._t = setTimeout(() => el.classList.add('hidden'), 2400);
+    el._t = setTimeout(() => el.classList.add('hidden'), 3600);
   }
 
   // ---- CRISP CANVAS TEXTURES ----
@@ -1450,9 +1464,11 @@
       const totalOut = (w.withdrawnUsd || 0).toFixed(2);
       wdEl.innerHTML =
         `🌊 <strong>Testnet Pool:</strong> ${(w.poolMonoly / 1000).toFixed(1)}k M / ${w.poolGen.toFixed(0)} GEN / <strong>$${w.poolUsdc.toFixed(2)} USDC</strong> · Spot: <strong>$${spot.toFixed(4)}/M</strong><br>` +
-        `💵 Your Test USDC: <strong>$${p.usdcBal.toFixed(2)}</strong> · ${lapsOk ? '✅' : '🔒'} Laps: <strong>${p.laps}/${CFG.minWithdrawLaps}</strong> · ${balOk ? '✅' : '🔒'} Min $${CFG.minWithdrawUsd}: <strong>${minM.toLocaleString()} M</strong><br>` +
+        `🧠 Wallet GEN: <strong>${walletOnGenLayer ? walletGenBal.toFixed(2) + ' GEN' : 'Switch to 4221'}</strong> · ${lapsOk ? '✅' : '🔒'} Laps: <strong>${p.laps}/${CFG.minWithdrawLaps}</strong> · ${balOk ? '✅' : '🔒'} Min $${CFG.minWithdrawUsd}: <strong>${minM.toLocaleString()} M</strong><br>` +
         `Bank Buyback (95%): <strong>${preview}</strong> · Withdrawn: <strong>$${totalOut}</strong>`;
       wdBtn.disabled = !lapsOk || !balOk || p.debt > 0;
+      const fpBtn = document.getElementById('btnFundPool');
+      if (fpBtn) fpBtn.disabled = !walletOnGenLayer || walletGenBal < 10;
     }
 
     const aucEl = document.getElementById('bankAuctionsList');
@@ -1511,6 +1527,17 @@
         : `$${netUsd.toFixed(2)} USDC`);
     addLog(`💸 POOL CASHOUT: Sold ${reqM.toLocaleString()} M (5% discount) → Received ${outTxt}!`, 'good');
     floatPopup(`💸 +${outTxt}!`);
+    renderHUD();
+  }
+
+  async function fundLiquidityPool() {
+    const w = getW();
+    const paid = await sendStrictGenPayment(10, 'Fund Liquidity Pool (+10 GEN)');
+    if (!paid.ok) return;
+    w.poolGen = +((w.poolGen || CFG.poolSeedGen) + 10).toFixed(2);
+    w.poolUsdc = +((w.poolUsdc || CFG.poolSeedUsdc) + 10 * CFG.genPriceUsd).toFixed(2);
+    addLog(`🌊 FUNDED POOL: Added +10 GEN to Liquidity Pool (Now ${w.poolGen.toFixed(0)} GEN · Spot $${monolySpotUsd(w).toFixed(4)}/M)!`, 'good');
+    floatPopup('🌊 +10 GEN ADDED TO POOL!');
     renderHUD();
   }
 
@@ -1980,7 +2007,8 @@
         if (actor.balance >= rent) {
           actor.balance -= rent; if (ownerObj) ownerObj.balance += share;
           addLog(`💸 ${actor.name} paid ${rent} M rent on ${tile.name} to ${pr.ownerName}!`, pr.ownerId === 'YOU' ? 'good' : 'bad');
-          if (pr.ownerId === 'YOU') floatPopup(`🤑 +${share} RENT!`);
+          if (pr.ownerId === 'YOU') floatPopup(`🤑 +${share} RENT FROM ${actor.name}!`);
+          else if (isMe) floatPopup(`💸 PAID ${rent} M RENT TO ${pr.ownerName}!`);
         } else {
           const paid = actor.balance; actor.balance = 0; if (ownerObj) ownerObj.balance += paid;
           actor.debt += rent - paid; actor.debtCreditor = pr.ownerId;
@@ -2002,8 +2030,10 @@
       const oldPos = r.pos;
       if (oldPos + die >= BOARD_SIZE) r.balance += CFG.passGo;
       r.pos = (oldPos + die) % BOARD_SIZE;
-      queueSmoothHop(r.id, oldPos, r.pos, 350);
+      queueSmoothHop(r.id, oldPos, r.pos, 480);
       applyLanding(r, false);
+      renderHUD();
+      await new Promise(res => setTimeout(res, 320));
     }
     maybeBotBidOnMyNft();
   }
@@ -2022,9 +2052,9 @@
 
     const val = Math.floor(Math.random() * 6) + 1;
 
-    // Single 3D Die Tumble (750ms)
+    // Single 3D Die Tumble (950ms — clear and readable!)
     await new Promise(resolve => {
-      dieAnim = { start: performance.now(), dur: 750, val, resolve };
+      dieAnim = { start: performance.now(), dur: 950, val, resolve };
     });
 
     if (p.inJail) {
@@ -2034,7 +2064,7 @@
         floatPopup('🔓 ROLLED 6 — FREE!');
         sync3DUpgrades();
       } else {
-        addLog(`🚔 Rolled ${val} in JAIL. Need a 6 or pay 150 M bail.`, 'bad');
+        addLog(`🚔 Rolled ${val} in JAIL. Need a 6 or pay ${CFG.bail} M bail.`, 'bad');
         document.getElementById('turnFeed').textContent = `Rolled ${val} — still locked in JAIL! Need a 6 or pay bail.`;
         await stepRivalsSmooth();
         animating = false;
@@ -2045,24 +2075,26 @@
 
     document.getElementById('turnFeed').innerHTML = `Rolled a <strong>${val}</strong> — hopping smoothly...`;
 
-    // Silky-smooth tile-by-tile parabolic 3D hop (380ms per tile!)
+    // Slower, super-readable tile-by-tile parabolic 3D hop (460ms per tile!)
     for (let s = 0; s < val; s++) {
       const prev = p.pos;
       p.pos = (p.pos + 1) % BOARD_SIZE;
-      await queueSmoothHop('YOU', prev, p.pos, 380);
+      await queueSmoothHop('YOU', prev, p.pos, 460);
       if (prev === BOARD_SIZE - 1 && p.pos === 0) {
         p.laps += 1;
         const lm = lapMult(p.laps);
         const goReward = Math.round(CFG.passGo * lm);
         p.balance += goReward;
         addLog(`🏁 Passed GO (Lap #${p.laps} · ${lm}× Streak)! +${goReward} MONOLY`, 'good');
-        floatPopup(`+${goReward} GO (${lm}×)!`);
+        floatPopup(`🏁 +${goReward} GO (${lm}×)!`);
         renderHUD();
       }
     }
 
     document.getElementById('turnFeed').innerHTML = `Landed on <strong>${TILES[p.pos].name}</strong>!`;
     applyLanding(p, true);
+    renderHUD();
+    await new Promise(res => setTimeout(res, 500));
     await stepRivalsSmooth();
 
     animating = false;
@@ -2173,6 +2205,8 @@
     document.getElementById('btnRepayLoan').onclick = repayBankLoan;
     const wdBtnEl = document.getElementById('btnWithdraw');
     if (wdBtnEl) wdBtnEl.onclick = async () => { await requestGenTestnetFee('Pool Cashout'); withdrawToCrypto(); };
+    const fpBtnEl = document.getElementById('btnFundPool');
+    if (fpBtnEl) fpBtnEl.onclick = fundLiquidityPool;
     const wdAssetEl = document.getElementById('withdrawAsset');
     if (wdAssetEl) wdAssetEl.onchange = renderBankModal;
     const wdAmtEl = document.getElementById('withdrawAmt');

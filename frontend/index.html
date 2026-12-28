@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Fredoka:wght@600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=3d21" />
+  <link rel="stylesheet" href="style.css?v=3d25" />
 </head>
 <body>
 
@@ -215,6 +215,7 @@
             </select>
             <input id="withdrawAmt" type="number" min="100" step="100" value="500" class="comic-select" style="width:115px;" />
             <button id="btnWithdraw" class="comic-btn btn-green">💸 SELL TO POOL</button>
+            <button id="btnFundPool" class="comic-btn btn-blue" title="Send 10 Testnet GEN from your wallet into the Liquidity Pool">➕ ADD 10 GEN</button>
           </div>
         </div>
 
@@ -233,16 +234,17 @@
   <div id="helpModal" class="modal-backdrop hidden">
     <div class="bank-card">
       <div class="bank-header">
-        <span>❓ HOW TO PLAY MONOLY! (GENLAYER TESTNET)</span>
+        <span>❓ HOW TO PLAY MONOLY!</span>
         <button id="btnCloseHelp" class="comic-btn btn-red">✕</button>
       </div>
-      <div class="bank-body" style="font-size:0.82rem;line-height:1.5;">
-        <div class="bank-box">
-          <div>🎲 <strong>1. Roll &amp; Build Lap Streak:</strong> Get <strong>8 free rolls/day</strong> (+1 every 2h, up to 5 bonus rolls). Every lap boosts GO, Lotto, Spin &amp; AI Chance rewards (<strong>+0.25×</strong> → <strong>+1×</strong> at 5L → <strong>+1.5×</strong> at 10L → <strong>+2×</strong> at 20L → <strong>+3× MAX</strong> at 50L)!</div>
-          <div>🏠 <strong>2. Collect the 499-NFT Collection (5 Tiers):</strong> Buy exclusive property deeds at full price in <strong>MONOLY</strong> or <strong>20% OFF in Testnet GEN</strong> (5 GEN for first 2 NFTs, scaling up to 40 GEN — requires real GEN in your wallet!). Tiers: <strong>Basic</strong> (1×) · <strong>Uncommon</strong> (1.15×) · <strong>Rare</strong> (1.35×) · <strong>Epic</strong> (1.6×) · <strong>Legendary</strong> (2×)!</div>
-          <div>🔨 <strong>3. Bid &amp; Flip:</strong> Click any rival-owned property on the board to place a <strong>1.15×–1.5× buyout bid</strong>, or accept rival offers on your own NFTs!</div>
-          <div>🪙 <strong>4. Pool, Burn &amp; Anti-Whale Taxes:</strong> 5% tax on human actions (70% Pool / 30% Burn). Finish <strong>8/8 daily rolls</strong> to claim Staked Pool yield. Watch out for 5% City Tax &amp; AI Chance <strong>CITY OVERTAX</strong> (0% if 0 NFTs, up to 30% cap for whales)!</div>
-          <div>🦊 <strong>5. GenLayer Testnet Wallet &amp; Pool:</strong> Connect MetaMask/Rabby to sign tiny <strong>0.0001 GEN</strong> testnet fee transactions on-chain, and swap MONOLY → <strong>GEN / USDC / ETH</strong> in <strong>🏦 Bank</strong> after 5+ laps (5% discount, floating solvent price).</div>
+      <div class="bank-body" style="font-size:0.86rem;line-height:1.55;">
+        <div class="bank-box" style="gap:9px;">
+          <div>🎲 <strong>1. Roll &amp; Lap Streak:</strong> You get <strong>8 free rolls/day</strong> (+1 every 2h, up to 5 bonus rolls). Every lap boosts GO &amp; luck rewards up to <strong>+3× MAX</strong>!</div>
+          <div>🏠 <strong>2. Buy Exclusive NFTs:</strong> Land on an unowned shop and buy it with <strong>MONOLY</strong> (full price) or <strong>GEN (20% OFF)</strong>. Only 1 owner per shop!</div>
+          <div>⬆️ <strong>3. Upgrade &amp; Collect Sets:</strong> Upgrade shops for higher rent. Own all shops of the same color for <strong>2× Rent</strong> and unlock <strong>Lv.5 HOTEL</strong>!</div>
+          <div>🔨 <strong>4. Bid &amp; Trade:</strong> Click any rival's shop to place a buyout bid (<strong>1.15×–1.5×</strong>), or accept rival offers on your own NFTs in <strong>🏦 Bank</strong>.</div>
+          <div>🪙 <strong>5. Pool &amp; Taxes:</strong> Finish <strong>8/8 daily rolls</strong> to claim daily Staked Pool yield. Watch out for <strong>5% City Tax</strong> &amp; <strong>CITY OVERTAX</strong> (0% if 0 NFTs, up to 30% cap).</div>
+          <div>🏦 <strong>6. Bank &amp; Cash Out:</strong> Lock <strong>GEN</strong> collateral for a 7-day MONOLY loan, or sell MONOLY to the Pool after <strong>5+ laps</strong> (5% discount).</div>
         </div>
       </div>
     </div>
@@ -290,7 +292,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="three.min.js?v=3d21"></script>
-  <script src="app.js?v=3d21"></script>
+  <script src="three.min.js?v=3d25"></script>
+  <script src="app.js?v=3d25"></script>
 </body>
 </html>
