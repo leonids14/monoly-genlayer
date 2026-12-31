@@ -227,10 +227,13 @@
       showToast(`🛡️ SAFETY BLOCK: Switch wallet to GenLayer Testnet (4221) — chain ${finalCidNum} blocked!`);
       return { ok: false };
     }
-    const bal = await refreshWalletGenBalance();
-    if (bal < genAmount) {
-      showToast(`❌ Need ${genAmount} GEN (you have ${bal.toFixed(2)} GEN). Claim free GEN from testnet-faucet.genlayer.foundation!`);
-      return { ok: false };
+    if (genAmount >= 1) {
+      const bal = await refreshWalletGenBalance();
+      if (bal < genAmount) {
+        const msg = `❌ Need ${genAmount} GEN (you have ${bal.toFixed(2)} GEN). Claim free GEN from testnet-faucet.genlayer.foundation!`;
+        showToast(msg);
+        return { ok: false, error: msg };
+      }
     }
     try {
       const txHash = await window.ethereum.request({
@@ -238,7 +241,8 @@
         params: [{
           from: connectedWallet,
           to: GENLAYER_CONTRACT_ADDRESS,
-          value: genToWeiHex(genAmount)
+          value: genToWeiHex(genAmount),
+          gas: '0x5208'
         }]
       });
       genTxCount += 1;
@@ -246,8 +250,12 @@
       addLog(`⚡ Paid ${genAmount} GEN (chain ${finalCidNum}) for ${actionLabel} (${String(txHash).slice(0, 10)}…)`, 'good');
       return { ok: true, txHash };
     } catch (e) {
-      showToast(`❌ ${genAmount} GEN transaction cancelled — ${actionLabel} aborted.`);
-      return { ok: false };
+      const errDetail = (e && (e.message || e.code)) ? ` (${e.code || ''} ${e.message || ''})`.trim() : '';
+      const msg = (e && e.code === -32002)
+        ? '⏳ Rabby already has a pending popup open — open/close Rabby extension first!'
+        : `❌ ${genAmount} GEN tx cancelled or failed${errDetail}`;
+      showToast(msg);
+      return { ok: false, error: msg };
     }
   }
 
@@ -1501,7 +1509,8 @@
         `🌊 <strong>Testnet Pool:</strong> ${(w.poolMonoly / 1000).toFixed(1)}k M / ${w.poolGen.toFixed(0)} GEN / <strong>$${w.poolUsdc.toFixed(2)} USDC</strong> · Spot: <strong>$${spot.toFixed(4)}/M</strong><br>` +
         `🧠 Wallet GEN: <strong>${walletOnGenLayer ? walletGenBal.toFixed(2) + ' GEN' : 'Switch to 4221'}</strong> · ${lapsOk ? '✅' : '🔒'} Laps: <strong>${p.laps}/${CFG.minWithdrawLaps}</strong> · ${balOk ? '✅' : '🔒'} Min $${CFG.minWithdrawUsd}: <strong>${minM.toLocaleString()} M</strong><br>` +
         `Bank Buyback (95%): <strong>${preview}</strong> · Withdrawn: <strong>$${totalOut}</strong>`;
-      wdBtn.disabled = !lapsOk || !balOk || p.debt > 0;
+      // Keep button clickable so clicking always explains any unmet requirement inline instead of silent no-op!
+      wdBtn.disabled = false;
       const fpBtn = document.getElementById('btnFundPool');
       if (fpBtn) fpBtn.disabled = !walletOnGenLayer || walletGenBal < 10;
     }
@@ -1529,6 +1538,15 @@
     }
   }
 
+  function setBankMsg(msg, isOk = false) {
+    const el = document.getElementById('bankWithdrawMsg');
+    if (el) {
+      el.textContent = msg;
+      el.style.color = isOk ? '#15803d' : '#b91c1c';
+    }
+    if (msg) showToast(msg);
+  }
+
   async function withdrawToCrypto() {
     const w = getW(), p = w.player;
     if (w.poolMonoly == null) w.poolMonoly = CFG.poolSeedMonoly;
@@ -1537,38 +1555,42 @@
     const spot = monolySpotUsd(w);
     const minM = Math.ceil(CFG.minWithdrawUsd / spot);
     if (p.laps < CFG.minWithdrawLaps) {
-      showToast(`🔒 Complete ${CFG.minWithdrawLaps} laps first (${p.laps}/${CFG.minWithdrawLaps}) to unlock Cash Out!`);
+      setBankMsg(`🔒 Complete ${CFG.minWithdrawLaps} laps first (${p.laps}/${CFG.minWithdrawLaps}) to unlock Cash Out!`);
       return;
     }
-    if (p.debt > 0) { showToast('Pay your debt before withdrawing!'); return; }
+    if (p.debt > 0) { setBankMsg('❌ Pay your debt before withdrawing!'); return; }
     const amtInput = document.getElementById('withdrawAmt');
     const reqM = Math.floor(Number(amtInput ? amtInput.value : minM) || 0);
-    if (reqM < minM) { showToast(`Minimum cash-out is ${minM.toLocaleString()} M ($${CFG.minWithdrawUsd} eq. at $${spot.toFixed(6)}/M)!`); return; }
-    if (p.balance < reqM) { showToast(`Not enough MONOLY (have ${p.balance.toLocaleString()} M)!`); return; }
+    if (reqM < minM) {
+      setBankMsg(`❌ Minimum cash-out is ${minM.toLocaleString()} M ($${CFG.minWithdrawUsd} eq.) — enter at least ${minM}!`);
+      if (amtInput) amtInput.value = minM;
+      return;
+    }
+    if (p.balance < reqM) { setBankMsg(`❌ Not enough MONOLY (you have ${p.balance.toLocaleString()} M, asked for ${reqM.toLocaleString()} M)!`); return; }
 
-    const asset = document.getElementById('withdrawAsset').value;
+    const asset = (document.getElementById('withdrawAsset') || { value: 'GEN' }).value;
     const netM = reqM * (1 - CFG.bankDiscountPct / 100);
     const netUsd = Math.min(w.poolUsdc * 0.5, netM * spot);
     const genOut = +(netUsd / CFG.genPriceUsd).toFixed(2);
     if (asset === 'GEN' && (genOut <= 0 || genOut > w.poolGen)) {
-      showToast(`🛡️ Pool GEN reserve too low! Need ${genOut} GEN, Pool has ${w.poolGen.toFixed(2)} GEN.`);
+      setBankMsg(`🛡️ Pool GEN reserve too low! Need ${genOut} GEN, Pool has ${w.poolGen.toFixed(2)} GEN.`);
       addLog(`🛡️ Cash-out blocked: Pool GEN reserve too low (${w.poolGen.toFixed(2)} GEN available).`, 'bad');
       return;
     }
     if (netUsd <= 0 || netUsd > w.poolUsdc) {
-      showToast(`🛡️ Pool USDC reserve too low! Available: $${w.poolUsdc.toFixed(2)}.`);
+      setBankMsg(`🛡️ Pool reserve too low! Available: $${w.poolUsdc.toFixed(2)}.`);
       return;
     }
 
-    const outTxt = asset === 'ETH'
-      ? `${(netUsd / CFG.ethPriceUsd).toFixed(5)} ETH ($${netUsd.toFixed(2)})`
-      : (asset === 'GEN'
-        ? `${genOut.toFixed(2)} GEN ($${netUsd.toFixed(2)})`
-        : `$${netUsd.toFixed(2)} USDC`);
+    const outTxt = `${genOut.toFixed(2)} GEN ($${netUsd.toFixed(2)})`;
+    setBankMsg(`⏳ Opening Rabby Wallet to confirm ${reqM.toLocaleString()} M → ${outTxt}...`, true);
 
     // STRICT WALLET CONFIRMATION — if user clicks Cancel in Rabby, ZERO MONOLY is deducted!
-    const ok = await confirmWalletAction(`Cash out ${reqM.toLocaleString()} MONOLY → ${outTxt}`);
-    if (!ok) return;
+    const paid = await sendStrictGenPayment(0.0001, `Cash out ${reqM.toLocaleString()} MONOLY -> ${outTxt}`);
+    if (!paid || !paid.ok) {
+      setBankMsg((paid && paid.error) ? paid.error : '❌ Cancelled in wallet — 0 MONOLY deducted.');
+      return;
+    }
 
     p.balance -= reqM;
     w.poolMonoly += reqM;
@@ -1576,6 +1598,7 @@
     if (asset === 'GEN') w.poolGen = Math.max(0, +(w.poolGen - genOut).toFixed(2));
     collectActionTax(reqM, true);
     w.withdrawnUsd = +((w.withdrawnUsd || 0) + netUsd).toFixed(2);
+    setBankMsg(`✅ Sold ${reqM.toLocaleString()} M → ${outTxt} (Testnet pool ledger updated!)`, true);
     addLog(`💸 POOL CASHOUT: Sold ${reqM.toLocaleString()} M (5% discount) → ${outTxt} (Testnet pool ledger; on-chain GEN payout activates on Chain 4221 contract deploy)!`, 'good');
     floatPopup(`💸 +${outTxt}!`);
     renderHUD();
@@ -2381,7 +2404,17 @@
         showToast(`Opened fresh Classic World #${nextId} (${TOTAL_NFTS}/${TOTAL_NFTS} NFTs free)!`);
       };
     }
-    document.getElementById('btnOpenBank').onclick = () => { renderBankModal(); document.getElementById('bankModal').classList.remove('hidden'); };
+    document.getElementById('btnOpenBank').onclick = () => {
+      const w = getW();
+      if (w) {
+        const minM = Math.ceil(CFG.minWithdrawUsd / monolySpotUsd(w));
+        const inp = document.getElementById('withdrawAmt');
+        if (inp && Number(inp.value) < minM) inp.value = minM;
+      }
+      setBankMsg('');
+      renderBankModal();
+      document.getElementById('bankModal').classList.remove('hidden');
+    };
     document.getElementById('btnCloseBank').onclick = () => document.getElementById('bankModal').classList.add('hidden');
     document.getElementById('btnTakeLoan').onclick = takeBankLoan;
     document.getElementById('btnRepayLoan').onclick = repayBankLoan;
