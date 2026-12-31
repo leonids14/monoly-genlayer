@@ -542,6 +542,19 @@
     return rentBreakdown(tile, lvl, ownerId).rent;
   }
 
+  const STAKE_LOCK_MS = 3 * 24 * 60 * 60 * 1000; // 3-day (72h) unstake cooldown
+
+  function stakeLockRemainingMs(pr) {
+    if (!pr || !pr.staked || !pr.stakedAt) return 0;
+    return Math.max(0, STAKE_LOCK_MS - (Date.now() - pr.stakedAt));
+  }
+
+  function formatLockTime(ms) {
+    const hrs = Math.floor(ms / 3600000);
+    const mins = Math.ceil((ms % 3600000) / 60000);
+    return `${hrs}h ${mins}m`;
+  }
+
   function stakeWeight(tileId, pr) {
     if (!pr || !pr.staked) return 0;
     const cs = colorSetInfo(TILES[tileId].color, pr.ownerId);
@@ -1403,6 +1416,9 @@
         const uc = upCost(tile, pr.level), sv = sellVal(tile, pr.level);
         const hotelLocked = pr.level === 4 && !rb.cs.isFullSet;
         const upLabel = pr.level >= 5 ? 'MAX 🏨' : (hotelLocked ? `🔒 ${rb.cs.owned}/${rb.cs.total}` : (pr.level === 4 ? `🏨 +${uc}` : `UP +${uc}`));
+        const lockMs = stakeLockRemainingMs(pr);
+        const stakeStatusTxt = pr.staked ? (lockMs > 0 ? `🔒 Locked (${formatLockTime(lockMs)})` : '🔒 Staked (Unlockable)') : 'Unstaked';
+        const stakeBtnTxt = pr.staked ? (lockMs > 0 ? `🔒 ${Math.ceil(lockMs / 3600000)}h` : '🔓 Unstake') : '🔒 Stake (3d)';
         return `<div class="prop-item">
           <div class="prop-item-top strip-${tile.color}">
             <span>${meta.tokenStr} · ${tile.icon} ${tile.name}</span>
@@ -1410,13 +1426,13 @@
           </div>
           <div class="prop-item-meta">
             <span><span class="tier-badge ${meta.cls}">${meta.tier} ${meta.rarityMult}×</span> · W#${w.worldId} · Lv.${pr.level} (${rb.totalMult}×)</span>
-            <span>${pr.staked ? '🔒 Staked' : 'Unstaked'}</span>
+            <span>${stakeStatusTxt}</span>
           </div>
           <div class="prop-item-bot">
-            <button class="comic-btn ${pr.staked ? 'btn-yellow' : 'btn-white'}" data-stake="${id}">${pr.staked ? '🔒 Staked' : 'Stake'}</button>
-            <button class="comic-btn btn-blue" data-bid="${id}" title="List for Player Bids">🔨 Bid</button>
+            <button class="comic-btn ${pr.staked ? 'btn-yellow' : 'btn-white'}" data-stake="${id}">${stakeBtnTxt}</button>
+            <button class="comic-btn btn-blue" data-bid="${id}" ${pr.staked ? 'disabled title="Unstake first (3-day lock)"' : 'title="List for Player Bids"'}>🔨 Bid</button>
             <button class="comic-btn btn-green" data-up="${id}" ${pr.level >= 5 || hotelLocked || p.balance < uc || p.debt > 0 ? 'disabled' : ''}>${upLabel}</button>
-            <button class="comic-btn btn-red" data-sell="${id}" title="Instant sell to Bank Wallet">🏦 +${sv}</button>
+            <button class="comic-btn btn-red" data-sell="${id}" ${pr.staked ? 'disabled title="Unstake first (3-day lock)"' : 'title="Instant sell to Bank Wallet"'}>🏦 +${sv}</button>
           </div>
         </div>`;
       }).join('');
@@ -1512,7 +1528,7 @@
     }
   }
 
-  function withdrawToCrypto() {
+  async function withdrawToCrypto() {
     const w = getW(), p = w.player;
     if (w.poolMonoly == null) w.poolMonoly = CFG.poolSeedMonoly;
     if (w.poolGen == null) w.poolGen = CFG.poolSeedGen;
@@ -1532,18 +1548,34 @@
     const asset = document.getElementById('withdrawAsset').value;
     const netM = reqM * (1 - CFG.bankDiscountPct / 100);
     const netUsd = Math.min(w.poolUsdc * 0.5, netM * spot);
-    p.balance -= reqM;
-    w.poolMonoly += reqM;
-    w.poolUsdc = Math.max(10, +(w.poolUsdc - netUsd).toFixed(2));
-    if (asset === 'GEN') w.poolGen = Math.max(50, +(w.poolGen - netUsd / CFG.genPriceUsd).toFixed(2));
-    collectActionTax(reqM, true);
-    w.withdrawnUsd = +((w.withdrawnUsd || 0) + netUsd).toFixed(2);
+    const genOut = +(netUsd / CFG.genPriceUsd).toFixed(2);
+    if (asset === 'GEN' && (genOut <= 0 || genOut > w.poolGen)) {
+      showToast(`🛡️ Pool GEN reserve too low! Need ${genOut} GEN, Pool has ${w.poolGen.toFixed(2)} GEN.`);
+      addLog(`🛡️ Cash-out blocked: Pool GEN reserve too low (${w.poolGen.toFixed(2)} GEN available).`, 'bad');
+      return;
+    }
+    if (netUsd <= 0 || netUsd > w.poolUsdc) {
+      showToast(`🛡️ Pool USDC reserve too low! Available: $${w.poolUsdc.toFixed(2)}.`);
+      return;
+    }
+
     const outTxt = asset === 'ETH'
       ? `${(netUsd / CFG.ethPriceUsd).toFixed(5)} ETH ($${netUsd.toFixed(2)})`
       : (asset === 'GEN'
-        ? `${(netUsd / CFG.genPriceUsd).toFixed(1)} GEN ($${netUsd.toFixed(2)})`
+        ? `${genOut.toFixed(2)} GEN ($${netUsd.toFixed(2)})`
         : `$${netUsd.toFixed(2)} USDC`);
-    addLog(`💸 POOL CASHOUT: Sold ${reqM.toLocaleString()} M (5% discount) → Received ${outTxt}!`, 'good');
+
+    // STRICT WALLET CONFIRMATION — if user clicks Cancel in Rabby, ZERO MONOLY is deducted!
+    const ok = await confirmWalletAction(`Cash out ${reqM.toLocaleString()} MONOLY → ${outTxt}`);
+    if (!ok) return;
+
+    p.balance -= reqM;
+    w.poolMonoly += reqM;
+    w.poolUsdc = Math.max(0, +(w.poolUsdc - netUsd).toFixed(2));
+    if (asset === 'GEN') w.poolGen = Math.max(0, +(w.poolGen - genOut).toFixed(2));
+    collectActionTax(reqM, true);
+    w.withdrawnUsd = +((w.withdrawnUsd || 0) + netUsd).toFixed(2);
+    addLog(`💸 POOL CASHOUT: Sold ${reqM.toLocaleString()} M (5% discount) → ${outTxt} (Testnet pool ledger; on-chain GEN payout activates on Chain 4221 contract deploy)!`, 'good');
     floatPopup(`💸 +${outTxt}!`);
     renderHUD();
   }
@@ -1654,7 +1686,8 @@
       if (oldOwner) oldOwner.balance += sellerNet;
       pr.ownerId = 'YOU';
       pr.ownerName = p.name;
-      pr.staked = true;
+      pr.staked = false;
+      pr.stakedAt = 0;
       addLog(`🤝 BOUGHT ${tile.name} from ${oldName} for ${bidAmt} M (${ratio.toFixed(2)}×)!`, 'good');
       floatPopup(`🤝 WON ${tile.name}!`);
       closeDeedModal();
@@ -1666,9 +1699,38 @@
     }
   }
 
-  function acceptAuctionBid(tileId) {
+  async function confirmWalletAction(actionLabel) {
+    if (!connectedWallet || typeof window.ethereum === 'undefined') {
+      showToast('Connect your wallet on GenLayer Testnet (4221) to confirm.');
+      return false;
+    }
+    const onGen = await ensureGenLayerTestnet();
+    const finalCidNum = parseChainIdNum(await window.ethereum.request({ method: 'eth_chainId' }));
+    if (!onGen || !ALLOWED_GENLAYER_CHAIN_IDS.has(finalCidNum)) {
+      showToast(`🛡️ Blocked: switch wallet to GenLayer Testnet (4221) to ${actionLabel}.`);
+      return false;
+    }
+    try {
+      await window.ethereum.request({
+        method: 'personal_sign',
+        params: [`MONOLY! (GenLayer 4221): ${actionLabel}`, connectedWallet]
+      });
+      return true;
+    } catch (e) {
+      showToast(`Cancelled: ${actionLabel}.`);
+      return false;
+    }
+  }
+
+  async function acceptAuctionBid(tileId) {
     const w = getW(), auc = (w.auctions || {})[tileId], pr = w.properties[tileId];
     if (!auc || !pr || pr.ownerId !== 'YOU') return;
+    if (pr.staked) {
+      addLog(`⏳ Unstake ${TILES[tileId].name} first before selling!`, 'bad');
+      return;
+    }
+    const ok = await confirmWalletAction(`Confirm sale of ${TILES[tileId].name} to ${auc.topBidder} for ${auc.topBid} MONOLY`);
+    if (!ok) return;
     const { tax } = collectActionTax(auc.topBid);
     const net = auc.topBid - tax;
     w.player.balance += net;
@@ -1758,7 +1820,7 @@
           const accBtn = document.createElement('button');
           accBtn.className = 'comic-btn btn-green';
           accBtn.textContent = `💰 ACCEPT ${activeAuc.topBid} M (${activeAuc.topBidder})`;
-          accBtn.onclick = () => { acceptAuctionBid(tileId); closeDeedModal(); };
+          accBtn.onclick = async () => { await acceptAuctionBid(tileId); closeDeedModal(); };
           acts.appendChild(accBtn);
         } else {
           const bidBtn = document.createElement('button');
@@ -1769,9 +1831,10 @@
         }
 
         const stBtn = document.createElement('button');
+        const lockMs = stakeLockRemainingMs(pr);
         stBtn.className = `comic-btn ${pr.staked ? 'btn-orange' : 'btn-blue'}`;
-        stBtn.textContent = pr.staked ? '🔓 UNSTAKE' : '🔒 STAKE';
-        stBtn.onclick = () => { toggleStake(tileId); openDeedModal(tileId); };
+        stBtn.textContent = pr.staked ? (lockMs > 0 ? `🔒 LOCKED (${formatLockTime(lockMs)})` : '🔓 UNSTAKE') : '🔒 STAKE (3-DAY LOCK)';
+        stBtn.onclick = async () => { await toggleStake(tileId); openDeedModal(tileId); };
         acts.appendChild(stBtn);
       } else if (pr.ownerId !== 'YOU' && w.player.debt === 0) {
         const mv = propMarketVal(tileId, pr);
@@ -1818,27 +1881,46 @@
       w.poolGen = +((w.poolGen || CFG.poolSeedGen) + genCost).toFixed(2);
       w.poolUsdc = +((w.poolUsdc || CFG.poolSeedUsdc) + genCost * CFG.genPriceUsd).toFixed(2);
       collectActionTax(tile.price, true);
-      w.properties[tileId] = { ownerId: 'YOU', ownerName: p.name, level: 1, staked: true, tokenId: meta.tokenId, tier: meta.tier };
-      addLog(`🧠 Minted ${meta.tokenStr} [${meta.tier}] ${tile.name} for ${genCost} GEN (20% OFF → Pool Treasury)!`, 'good');
+      w.properties[tileId] = { ownerId: 'YOU', ownerName: p.name, level: 1, staked: false, stakedAt: 0, tokenId: meta.tokenId, tier: meta.tier };
+      addLog(`🧠 Minted ${meta.tokenStr} [${meta.tier}] ${tile.name} for ${genCost} GEN! Go to My NFTs to 🔒 Stake (3d lock) for daily Pool yield.`, 'good');
       floatPopup(`🧠 MINTED ${meta.tokenStr}!`);
     } else {
       if (p.balance < tile.price) return false;
       await requestGenTestnetFee(`Mint ${tile.name}`);
       p.balance -= tile.price;
       collectActionTax(tile.price, true);
-      w.properties[tileId] = { ownerId: 'YOU', ownerName: p.name, level: 1, staked: true, tokenId: meta.tokenId, tier: meta.tier };
-      addLog(`🏠 Minted ${meta.tokenStr} [${meta.tier}] ${tile.name} (${tile.price} M)!`, 'good');
+      w.properties[tileId] = { ownerId: 'YOU', ownerName: p.name, level: 1, staked: false, stakedAt: 0, tokenId: meta.tokenId, tier: meta.tier };
+      addLog(`🏠 Minted ${meta.tokenStr} [${meta.tier}] ${tile.name} (${tile.price} M)! Go to My NFTs to 🔒 Stake (3d lock) for Pool yield.`, 'good');
       floatPopup(`🏠 MINTED ${meta.tokenStr}!`);
     }
     renderHUD();
     return true;
   }
 
-  function toggleStake(tileId) {
+  async function toggleStake(tileId) {
     const w = getW(), pr = w.properties[tileId];
     if (!pr || pr.ownerId !== 'YOU') return;
-    pr.staked = !pr.staked;
-    addLog(pr.staked ? `🔒 Staked ${TILES[tileId].name} for daily Board Pool yield!` : `🔓 Unstaked ${TILES[tileId].name}.`, 'ai');
+    if (pr.staked) {
+      const rem = stakeLockRemainingMs(pr);
+      if (rem > 0) {
+        addLog(`⏳ ${TILES[tileId].name} is locked for ${formatLockTime(rem)} (3-day stake cooldown)!`, 'bad');
+        floatPopup(`⏳ LOCKED ${Math.ceil(rem / 3600000)}H LEFT!`);
+        return;
+      }
+      const ok = await confirmWalletAction(`Unstake ${TILES[tileId].name} from Board Pool`);
+      if (!ok) return;
+      pr.staked = false;
+      pr.stakedAt = 0;
+      addLog(`🔓 Unstaked ${TILES[tileId].name} — now free to list or sell!`, 'ai');
+      floatPopup('🔓 UNSTAKED!');
+    } else {
+      const ok = await confirmWalletAction(`Stake ${TILES[tileId].name} in Board Pool (3-day / 72h lock)`);
+      if (!ok) return;
+      pr.staked = true;
+      pr.stakedAt = Date.now();
+      addLog(`🔒 Staked ${TILES[tileId].name} (3-day / 72h lock) — earning daily Board Pool yield!`, 'good');
+      floatPopup('🔒 STAKED (3D LOCK)!');
+    }
     renderHUD();
   }
 
@@ -1979,28 +2061,31 @@
         return;
       }
       if (card.type === 'teleport') {
+        const oldPos = actor.pos;
         actor.pos = card.dest;
-        if (typeof snapToken === 'function') snapToken(isMe ? 'YOU' : actor.id, actor.pos);
+        queueSmoothHop(isMe ? 'YOU' : actor.id, oldPos, actor.pos, 650, false);
         addLog(`🚕 ${actor.name} — ${card.text}`, 'ai');
         if (isMe) floatPopup('🚕 WARPED TO FREE LOTTO!');
         applyLanding(actor, isMe);
         return;
       }
       if (card.type === 'teleport_jail') {
+        const oldPos = actor.pos;
         actor.pos = 7;
         actor.jailed = true;
         actor.jailedThisLap = true;
         actor.jailTurns = 2;
-        if (typeof snapToken === 'function') snapToken(isMe ? 'YOU' : actor.id, 7);
+        queueSmoothHop(isMe ? 'YOU' : actor.id, oldPos, 7, 650, true);
         addLog(`🚔 ${actor.name} — ${card.text}`, 'bad');
         if (isMe) floatPopup('🚔 AI WARP TO JAIL!');
         return;
       }
       if (card.type === 'teleport_prop') {
+        const oldPos = actor.pos;
         const propTiles = TILES.filter(t => t.type === 'prop');
         const destTile = propTiles[Math.floor(Math.random() * propTiles.length)];
         actor.pos = destTile.id;
-        if (typeof snapToken === 'function') snapToken(isMe ? 'YOU' : actor.id, actor.pos);
+        queueSmoothHop(isMe ? 'YOU' : actor.id, oldPos, actor.pos, 650, false);
         addLog(`🚁 ${actor.name} — Warped to ${destTile.name}!`, 'ai');
         if (isMe) floatPopup(`🚁 WARPED TO ${destTile.name.toUpperCase()}!`);
         applyLanding(actor, isMe);
