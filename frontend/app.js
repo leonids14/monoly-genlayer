@@ -360,17 +360,35 @@
   ];
 
   const CHANCE_CARDS = [
-    { text: 'AI Oracle: MEGA Bull Run Jackpot!', delta: 450 },
-    { text: 'AI Oracle: Early Airdrop Windfall!', delta: 320 },
-    { text: 'AI Oracle: NFT Royalty Drop!', delta: 240 },
-    { text: 'AI Oracle: Bull Run Dividend!', delta: 180 },
-    { text: 'AI Oracle: Lucky Trader Bonus!', delta: 140 },
-    { text: 'AI Oracle: Community Grant!', delta: 200 },
-    { text: 'AI Oracle: CITY OVERTAX!', type: 'overtax' },
-    { text: 'AI Oracle: CITY OVERTAX!', type: 'overtax' },
-    { text: 'AI Oracle: Gas Spike! Pay fee.', delta: -85 },
-    { text: 'AI Oracle: Shop Roof Repair! Pay fee.', delta: -70 }
+    // Core AI Oracle rewards & fees
+    { weight: 10, text: 'AI Oracle: MEGA Bull Run Jackpot!', delta: 450 },
+    { weight: 10, text: 'AI Oracle: Early Airdrop Windfall!', delta: 320 },
+    { weight: 10, text: 'AI Oracle: NFT Royalty Drop!', delta: 240 },
+    { weight: 10, text: 'AI Oracle: Crypto Bull Surge Dividend!', delta: 220 },
+    { weight: 10, text: 'AI Oracle: CITY OVERTAX!', type: 'overtax' },
+    { weight: 8,  text: 'AI Oracle: Gas Spike! Pay fee.', delta: -85 },
+    // Lap-wide modifiers
+    { weight: 10, text: 'AI Bank Mistake! 2× MONOLY Booster this lap!', type: 'lap_mult', mult: 2.0 },
+    { weight: 10, text: 'AI City Construction! Earnings 50% this lap.', type: 'lap_mult', mult: 0.5 },
+    // Creative GenLayer AI-judged board events
+    { weight: 9,  text: 'AI Smart Tech Grant! Free +1 Property Upgrade!', type: 'tech_grant' },
+    { weight: 8,  text: 'AI Neighborhood Festival! Collect +75 M from rivals!', type: 'festival' },
+    { weight: 8,  text: 'AI Clean City Inspector! Clean record bonus!', type: 'inspector' },
+    // Low-chance (~9% total) Teleport Events
+    { weight: 3,  text: 'AI Warp: Express Taxi to FREE LOTTO / Parking!', type: 'teleport', dest: 14 },
+    { weight: 3,  text: 'AI Warp: Police Audit — Straight to JAIL!', type: 'teleport_jail' },
+    { weight: 3,  text: 'AI Warp: Random Property Helicopter Drop!', type: 'teleport_prop' }
   ];
+
+  function pickWeightedChance() {
+    const tot = CHANCE_CARDS.reduce((s, c) => s + (c.weight || 10), 0);
+    let r = Math.random() * tot;
+    for (const c of CHANCE_CARDS) {
+      r -= (c.weight || 10);
+      if (r <= 0) return c;
+    }
+    return CHANCE_CARDS[0];
+  }
 
   function overtaxInfo(nftCount) {
     // 0->0x, 1->0.5x, 2->1x, 3->1.5x, 4->2x, 5->3x, 6+ -> +0.5x each, capped at 30% (6x of 5%)
@@ -1942,15 +1960,97 @@
     }
     if (tile.type === 'parking') {
       const lm = lapMult(actor.laps || 0);
-      const b = Math.round((CFG.passGo / 2) * lm);
+      const em = actor.lapEarnMult || 1;
+      const b = Math.round((CFG.passGo / 2) * lm * em);
       actor.balance += b;
-      addLog(`🎁 ${actor.name} won Free Lotto (${lm}×)! +${b} M`, 'good');
-      if (isMe) floatPopup(`+${b} LOTTO (${lm}×)!`);
+      addLog(`🎁 ${actor.name} won Free Lotto (${lm}×${em !== 1 ? ' · ' + em + '× lap' : ''})! +${b} M`, 'good');
+      if (isMe) floatPopup(`+${b} LOTTO!`);
       return;
     }
     if (tile.type === 'chance') {
-      const card = CHANCE_CARDS[Math.floor(Math.random() * CHANCE_CARDS.length)];
+      const card = pickWeightedChance();
       const isHuman = isMe || !actor.isBot;
+      const em = actor.lapEarnMult || 1;
+      if (card.type === 'lap_mult') {
+        actor.lapEarnMult = card.mult;
+        const isGood = card.mult > 1;
+        addLog(`${isGood ? '🏦' : '🚧'} ${actor.name} — ${card.text}`, isGood ? 'good' : 'bad');
+        if (isMe) floatPopup(isGood ? '🏦 BANK ERROR: 2× LAP!' : '🚧 CONSTRUCTION: 50% LAP!');
+        return;
+      }
+      if (card.type === 'teleport') {
+        actor.pos = card.dest;
+        if (typeof snapToken === 'function') snapToken(isMe ? 'YOU' : actor.id, actor.pos);
+        addLog(`🚕 ${actor.name} — ${card.text}`, 'ai');
+        if (isMe) floatPopup('🚕 WARPED TO FREE LOTTO!');
+        applyLanding(actor, isMe);
+        return;
+      }
+      if (card.type === 'teleport_jail') {
+        actor.pos = 7;
+        actor.jailed = true;
+        actor.jailedThisLap = true;
+        actor.jailTurns = 2;
+        if (typeof snapToken === 'function') snapToken(isMe ? 'YOU' : actor.id, 7);
+        addLog(`🚔 ${actor.name} — ${card.text}`, 'bad');
+        if (isMe) floatPopup('🚔 AI WARP TO JAIL!');
+        return;
+      }
+      if (card.type === 'teleport_prop') {
+        const propTiles = TILES.filter(t => t.type === 'prop');
+        const destTile = propTiles[Math.floor(Math.random() * propTiles.length)];
+        actor.pos = destTile.id;
+        if (typeof snapToken === 'function') snapToken(isMe ? 'YOU' : actor.id, actor.pos);
+        addLog(`🚁 ${actor.name} — Warped to ${destTile.name}!`, 'ai');
+        if (isMe) floatPopup(`🚁 WARPED TO ${destTile.name.toUpperCase()}!`);
+        applyLanding(actor, isMe);
+        return;
+      }
+      if (card.type === 'tech_grant') {
+        const owned = Object.entries(w.properties).filter(([, pr]) => pr.ownerId === actor.id && pr.level < 5);
+        if (owned.length) {
+          owned.sort((a, b) => a[1].level - b[1].level);
+          const [tid, pr] = owned[0];
+          pr.level += 1;
+          addLog(`🧠 ${actor.name} — AI Tech Grant! ${TILES[Number(tid)].name} upgraded to Lv.${pr.level}!`, 'good');
+          if (isMe) floatPopup(`🧠 FREE UPGRADE Lv.${pr.level}!`);
+        } else {
+          const bonus = Math.round(250 * em);
+          actor.balance += bonus;
+          addLog(`🧠 ${actor.name} — AI Tech Grant! +${bonus} M`, 'good');
+          if (isMe) floatPopup(`🧠 +${bonus} M GRANT!`);
+        }
+        return;
+      }
+      if (card.type === 'festival') {
+        const others = [w.player, ...w.rivals].filter(x => x && x.id !== actor.id);
+        let collected = 0;
+        others.forEach(o => {
+          const tip = Math.min(o.balance, 75);
+          o.balance -= tip;
+          collected += tip;
+        });
+        const finalGain = Math.round(collected * em);
+        actor.balance += finalGain;
+        addLog(`🎉 ${actor.name} — AI Neighborhood Festival! Collected +${finalGain} M from rivals!`, 'good');
+        if (isMe) floatPopup(`🎉 +${finalGain} M FESTIVAL!`);
+        return;
+      }
+      if (card.type === 'inspector') {
+        if (!actor.jailedThisLap) {
+          const bonus = Math.round(300 * em);
+          actor.balance += bonus;
+          addLog(`🏅 ${actor.name} — Clean City Award (0 jail this lap)! +${bonus} M`, 'good');
+          if (isMe) floatPopup(`🏅 +${bonus} M CLEAN AWARD!`);
+        } else {
+          const fine = Math.min(actor.balance, 90);
+          actor.balance -= fine;
+          collectActionTax(fine, isHuman);
+          addLog(`📋 ${actor.name} — City Inspector Fine (jailed this lap): -${fine} M`, 'bad');
+          if (isMe) floatPopup(`📋 INSPECTOR -${fine} M!`);
+        }
+        return;
+      }
       if (card.type === 'overtax') {
         const nftCount = Object.values(w.properties).filter(pr => pr.ownerId === actor.id).length;
         const { mult, pct } = overtaxInfo(nftCount);
@@ -1968,9 +2068,9 @@
       }
       if (card.delta >= 0) {
         const lm = lapMult(actor.laps || 0);
-        const gain = Math.round(card.delta * lm);
+        const gain = Math.round(card.delta * lm * em);
         actor.balance += gain;
-        addLog(`❓ ${actor.name} — ${card.text} (+${gain} M · ${lm}×)`, 'ai');
+        addLog(`❓ ${actor.name} — ${card.text} (+${gain} M · ${lm}×${em !== 1 ? ' · ' + em + '× lap' : ''})`, 'ai');
         if (isMe) floatPopup(`+${gain} CHANCE!`);
       } else {
         const fee = -card.delta;
@@ -2083,9 +2183,12 @@
       if (prev === BOARD_SIZE - 1 && p.pos === 0) {
         p.laps += 1;
         const lm = lapMult(p.laps);
-        const goReward = Math.round(CFG.passGo * lm);
+        const em = p.lapEarnMult || 1;
+        const goReward = Math.round(CFG.passGo * lm * em);
         p.balance += goReward;
-        addLog(`🏁 Passed GO (Lap #${p.laps} · ${lm}× Streak)! +${goReward} MONOLY`, 'good');
+        p.lapEarnMult = 1;
+        p.jailedThisLap = false;
+        addLog(`🏁 Passed GO (Lap #${p.laps} · ${lm}× Streak${em !== 1 ? ' · ' + em + '× Lap Mod' : ''})! +${goReward} MONOLY`, 'good');
         floatPopup(`🏁 +${goReward} GO (${lm}×)!`);
         renderHUD();
       }
