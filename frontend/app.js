@@ -1705,27 +1705,9 @@
   }
 
   async function confirmWalletAction(actionLabel) {
-    if (!connectedWallet || typeof window.ethereum === 'undefined') {
-      showToast('Connect your wallet on GenLayer Testnet (4221) to confirm.');
-      return false;
-    }
-    const onGen = await ensureGenLayerTestnet();
-    const finalCidNum = parseChainIdNum(await window.ethereum.request({ method: 'eth_chainId' }));
-    if (!onGen || !ALLOWED_GENLAYER_CHAIN_IDS.has(finalCidNum)) {
-      showToast(`🛡️ Blocked: switch wallet to GenLayer Testnet (4221) to ${actionLabel}.`);
-      return false;
-    }
-    try {
-      const cleanMsg = `MONOLY (GenLayer 4221): ${String(actionLabel).replace(/[^\x20-\x7E]/g, '->')}`;
-      await window.ethereum.request({
-        method: 'personal_sign',
-        params: [toHexUtf8(cleanMsg), connectedWallet]
-      });
-      return true;
-    } catch (e) {
-      showToast(`Cancelled: ${actionLabel}.`);
-      return false;
-    }
+    // Use strict 0.0001 GEN tx on GenLayer Testnet (4221) — Rabby always renders clean Sign/Cancel buttons!
+    const paid = await sendStrictGenPayment(0.0001, actionLabel);
+    return !!(paid && paid.ok);
   }
 
   async function acceptAuctionBid(tileId) {
@@ -1980,9 +1962,8 @@
       return;
     }
     if ((p.upgradeTickets || 0) > 0) {
-      const ok = await confirmWalletAction(`Redeem 1 Free Upgrade Ticket on ${tile.name} (Lv.${pr.level} → Lv.${pr.level + 1})`);
+      const ok = await confirmWalletAction(`Redeem 1 Free Upgrade Ticket on ${tile.name} (Lv.${pr.level} -> Lv.${pr.level + 1})`);
       if (!ok) return;
-      await requestGenTestnetFee(`Upgrade Ticket: ${tile.name}`);
       p.upgradeTickets -= 1;
       pr.level += 1;
       addLog(`🎟️ Used Free Upgrade Ticket on ${tile.name} → Lv.${pr.level}! (${p.upgradeTickets} ticket(s) left)`, 'good');
@@ -2405,7 +2386,7 @@
     document.getElementById('btnTakeLoan').onclick = takeBankLoan;
     document.getElementById('btnRepayLoan').onclick = repayBankLoan;
     const wdBtnEl = document.getElementById('btnWithdraw');
-    if (wdBtnEl) wdBtnEl.onclick = async () => { await requestGenTestnetFee('Pool Cashout'); withdrawToCrypto(); };
+    if (wdBtnEl) wdBtnEl.onclick = withdrawToCrypto;
     const fpBtnEl = document.getElementById('btnFundPool');
     if (fpBtnEl) fpBtnEl.onclick = fundLiquidityPool;
     const wdAssetEl = document.getElementById('withdrawAsset');
